@@ -725,6 +725,82 @@ input[type='checkbox'] {
   }
 }
 
+.rpc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  align-items: center;
+  gap: 24px;
+}
+.rpc-fields, .rpc-card, .rpc-lines {
+  display: grid;
+  min-width: 0;
+  gap: 11px;
+}
+#discord-settings > div > strong {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 14px;
+}
+.rpc-card {
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  padding: 18px;
+  gap: 15px;
+  background: linear-gradient(145deg, rgba(var(--tone), .19), transparent 75%), #101013;
+  box-shadow: 0 8px 24px #0002;
+}
+.rpc-card > small {
+  color: var(--fire);
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.rpc-art, .rpc-art span {
+  display: grid;
+  place-items: center;
+  background: #1b191d;
+}
+.rpc-art {
+  flex: none;
+  width: 70px;
+  height: 70px;
+  position: relative;
+  border-radius: 13px;
+}
+.rpc-art img { width: 100%; border-radius: inherit; }
+.rpc-art span {
+  position: absolute;
+  bottom: -5px;
+  right: -5px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.rpc-lines { gap: 3px; }
+.rpc-lines b, .rpc-lines span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rpc-lines span { font-size: 13px; color: #ddd9d7; }
+.rpc-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--dim);
+}
+.rpc-time span { flex: 1; background: var(--line); border-radius: 3px; }
+.rpc-time i { display: block; height: 4px; background: var(--fire); border-radius: inherit; }
+.rpc-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 13px;
+  background: #ffffff0d;
+  border-radius: 9px;
+  padding: 8px;
+}
 .scope-toggle {
   padding: 9px 10px;
   gap: 8px;

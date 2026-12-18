@@ -1,4 +1,16 @@
 import React from 'react'
+export function FoxLogo({ size = 37 }: { size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 64 64">
+      <path fill="#ff873f" d="M3 6 25 19Q32 17 39 19L61 6 55 38 32 58 9 38Z" />
+      <path fill="#ffc185" d="M9 38 24 38 32 48 40 38 55 38 32 58Z" />
+      <path
+        fill="#19171a"
+        d="M12 26 26 32 27 36 19 34Z M52 26 38 32 37 36 45 34Z M27 44H37L32 51Z"
+      />
+    </svg>
+  )
+}
 const paths: Record<string, string> = {
   home: 'M3 10 12 3 21 10V21H15V14H9V21H3Z',
   music:

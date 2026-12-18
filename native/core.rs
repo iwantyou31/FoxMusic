@@ -1,4 +1,5 @@
 mod audio;
+mod discord;
 mod eq;
 mod session;
 mod store;
@@ -254,13 +255,17 @@ fn send(key: &str, data: V) {
 fn error(msg: impl ToString) {
     send("error", json!(msg.to_string()));
 }
-fn cover(dir: &Path, url: &str) -> Option<String> {
+fn cover_id(url: &str) -> Option<&str> {
     let id = url
         .strip_prefix("https://i.scdn.co/image/")
         .or_else(|| url.strip_prefix("https://open.spotify.com/image/"))?;
     if !(20..=80).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
+    Some(id)
+}
+fn cover(dir: &Path, url: &str) -> Option<String> {
+    let id = cover_id(url)?;
     let path = dir.join(id);
     if !path.is_file() {
         let output = Command::new("curl")
@@ -329,6 +334,7 @@ pub fn start() -> PathBuf {
         let mut period = 2;
         let mut seek = false;
         let audio = audio::worker();
+        let discord = discord::Presence::new();
         let mut visual = false;
         let mut hidden = false;
         let mut eq: Option<eq::Equalizer> = None;
@@ -445,6 +451,7 @@ pub fn start() -> PathBuf {
                             }
                         }
                         prefs = value;
+                        discord.update(&prefs, &player, stamp);
                         if visual && !hidden {
                             let _ = audio.send(audio::Request::Configure(Some(prefs.clone())));
                         }
@@ -493,6 +500,7 @@ pub fn start() -> PathBuf {
                         let _ = counter.update(d, &V::Null, Instant::now(), false);
                     }
                     drop(eq.take());
+                    discord.close();
                     window("exit");
                     break;
                 }
@@ -548,6 +556,18 @@ pub fn start() -> PathBuf {
                         }
                     }
                 }
+                "discord-portal" => {
+                    thread::spawn(|| {
+                        if !Command::new("xdg-open")
+                            .arg("https://discord.com/developers/applications")
+                            .status()
+                            .is_ok_and(|s| s.success())
+                        {
+                            error("Откройте discord.com/developers/applications в браузере");
+                        }
+                    });
+                    continue;
+                }
                 "owner" => unsafe { forget_interface() },
                 "refresh" | "seeked" => {
                     seek |= cmd == "seeked";
@@ -577,6 +597,7 @@ pub fn start() -> PathBuf {
             let before = player;
             player = read_player();
             stamp = Instant::now();
+            discord.update(&prefs, &player, stamp);
             if matches!(cmd, "Shuffle" | "LoopStatus") && player[cmd] == before[cmd] {
                 error("Spotify пока не подтвердил изменение режима")
             }
@@ -649,6 +670,10 @@ pub fn diagnose() -> bool {
     );
     println!("Spotify в списке процессов · {}", running());
     println!("MPRIS · {}", p);
+    println!(
+        "Discord · локальный сокет найден · {}",
+        discord::available()
+    );
     println!("PipeWire · {}", audio::probe());
     match store::Store::open(Path::new(":memory:")).and_then(|d| d.stats(0)) {
         Ok(_) => println!("SQLite · работает"),

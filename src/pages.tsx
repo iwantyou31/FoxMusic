@@ -5,6 +5,7 @@ import { AudioSource } from './visualizer'
 import { Equalizer } from './eq'
 import { Transparency } from './mini'
 import { Choice } from './choice'
+import { Discord } from './discord'
 function duration(ms = 0) {
   const minutes = Math.floor(ms / 60000)
   return minutes < 1
@@ -295,6 +296,7 @@ export function Pages({
           change={(miniTransparency) => pref({ miniTransparency })} />
         <p>Потяните за обложку, чтобы переместить окно. Наведите курсор для управления музыкой.</p>
       </div>
+      <Discord s={s} pref={pref} />
       <div className="panel stack" id="visual-settings">
         <h3 className="between">
           Визуализатор

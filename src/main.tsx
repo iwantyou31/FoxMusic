@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Landscape } from './art'
-import { I } from './icons'
+import { FoxLogo, I } from './icons'
 import { cmd, Data, format, names, initial } from './bridge'
 import { smoothWheel } from './scroll'
 import { Pages } from './pages'
@@ -363,14 +363,7 @@ function App() {
       {!full && !mini && (
         <aside>
           <div className="brand row">
-            <svg width="37" height="37" viewBox="0 0 64 64">
-              <path fill="#ff873f" d="M3 6 25 19Q32 17 39 19L61 6 55 38 32 58 9 38Z" />
-              <path fill="#ffc185" d="M9 38 24 38 32 48 40 38 55 38 32 58Z" />
-              <path
-                fill="#19171a"
-                d="M12 26 26 32 27 36 19 34Z M52 26 38 32 37 36 45 34Z M27 44H37L32 51Z"
-              />
-            </svg>
+            <FoxLogo />
             <strong>
               Fox<span>Music</span>
             </strong>
