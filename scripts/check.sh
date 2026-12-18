@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+test -x FoxMusic.desktop
+if command -v desktop-file-validate >/dev/null; then
+  desktop-file-validate FoxMusic.desktop
+fi
 npm run build
 node scripts/ui-smoke.cjs
 ports_test=$(mktemp)

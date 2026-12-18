@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Data, cmd, format, modes } from './bridge'
 import { I } from './icons'
+import { AudioSource } from './visualizer'
 import { Equalizer } from './eq'
 function duration(ms = 0) {
   const minutes = Math.floor(ms / 60000)
@@ -286,15 +287,47 @@ export function Pages({
         ))}
         <p>В режиме экономии ограничивается частота визуализации и отключаются переходы.</p>
       </div>
-      <div className="panel stack">
-        <h3>Визуализатор</h3>
-        <p>
-          Во время воспроизведения над полосой перемотки на главной появляется спектр или волна.
-          Источник звука — Spotify на этом компьютере.
-        </p>
+      <div className="panel stack" id="visual-settings">
+        <h3 className="between">
+          Визуализатор
+          <button
+            className="scope-toggle"
+            aria-pressed={prefs.mode !== 4}
+            aria-label="Визуализатор"
+            title={prefs.mode === 4 ? 'Включить' : 'Выключить'}
+            onClick={() =>
+              pref(
+                prefs.mode === 4
+                  ? { mode: prefs.lastMode ?? 0 }
+                  : { mode: 4, lastMode: prefs.mode },
+              )
+            }
+          >
+            <i aria-hidden="true" />
+          </button>
+        </h3>
+        <p>Музыка оживляет фон главного экрана и полноэкранного плеера.</p>
+        {prefs.mode !== 4 && (
+          <AudioSource
+            active={p.PlaybackStatus === 'Playing'}
+            online={p.status === 'online'}
+            prefs={prefs}
+            audio={s.audio}
+            choices={s.audioChoices}
+            selected={s.audioSelected}
+          />
+        )}
         <label className="between">
           Режим
-          <select value={prefs.mode} onChange={(e) => pref({ mode: +e.target.value })}>
+          <select
+            value={prefs.mode}
+            onChange={(e) =>
+              pref({
+                mode: +e.target.value,
+                lastMode: +e.target.value === 4 ? prefs.mode : +e.target.value,
+              })
+            }
+          >
             {modes.map((n, i) => (
               <option key={i} value={i}>
                 {n}

@@ -8,6 +8,9 @@
 #include <fftw3.h>
 #include <math.h>
 
+#define FOX_ID "io.foxmusic.FoxMusic"
+#define WINDOW_BUS FOX_ID ".Window"
+#define WINDOW_PATH "/io/foxmusic/FoxMusic/Window"
 #define BUS "org.mpris.MediaPlayer2.spotify"
 #define ROOT "org.mpris.MediaPlayer2"
 #define PLAYER ROOT ".Player"
@@ -162,6 +165,19 @@ char *sample_dict(void) {
 static GtkWindow *window;
 #include "tray.h"
 #include "pin.h"
+// Secondary launches request the existing window, including when hidden in the tray.
+void present_existing(void) {
+    g_autoptr(GDBusConnection) conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+    if (!conn)
+        return;
+    g_dbus_connection_emit_signal(conn, WINDOW_BUS, WINDOW_PATH, WINDOW_BUS, "Present", NULL, NULL);
+    g_dbus_connection_flush_sync(conn, NULL, NULL);
+}
+static void set_window_identity(GtkWidget *widget, gpointer data) {
+    GdkWindow *surface = gtk_widget_get_window(widget);
+    if (surface && GDK_IS_WAYLAND_WINDOW(surface))
+        gdk_wayland_window_set_application_id(surface, FOX_ID);
+}
 static void (*evaluate)(const char *);
 static void (*finish)(void);
 static gboolean deliver(gpointer data) {
@@ -210,6 +226,16 @@ void setup_window(GtkWindow *w, void (*eval)(const char *), void (*quit)(void), 
     evaluate = eval;
     finish = quit;
     gtk_window_set_icon_from_file(w, icon, NULL);
+    g_signal_connect(w, "realize", G_CALLBACK(set_window_identity), NULL);
+    if (gtk_widget_get_realized(GTK_WIDGET(w)))
+        set_window_identity(GTK_WIDGET(w), NULL);
+    g_autoptr(GDBusConnection) conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+    if (conn) {
+        g_dbus_connection_signal_subscribe(conn, NULL, WINDOW_BUS, "Present", WINDOW_PATH, NULL, 0,
+                                           change, "show", NULL);
+        g_bus_own_name_on_connection(conn, WINDOW_BUS, G_BUS_NAME_OWNER_FLAGS_NONE, NULL, NULL,
+                                     NULL, NULL);
+    }
     setup_tray(icon);
     g_unix_signal_add(SIGTERM, request_exit, NULL);
     g_unix_signal_add(SIGINT, request_exit, NULL);
@@ -236,10 +262,13 @@ static gboolean policy(WebKitWebView *v, WebKitPolicyDecision *d, WebKitPolicyDe
     return TRUE;
 }
 void gui(const char *html, const char *icon) {
+    g_set_prgname(FOX_ID);
+    g_set_application_name("FoxMusic");
     if (!gtk_init_check(NULL, NULL)) {
         g_printerr("FoxMusic: нет доступа к дисплею Wayland или X11\n");
         exit(1);
     }
+    gdk_set_program_class(FOX_ID);
     GtkWidget *w = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(w), "FoxMusic");
     gtk_window_set_default_size(GTK_WINDOW(w), 1180, 780);

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FoxMusic
+Comment=Музыкальный плеер для Spotify
+Exec=/home/ghostwalker/Projects/FoxMusic/foxmusic
+Icon=/home/ghostwalker/Projects/FoxMusic/src-tauri/icons/icon.png
+Terminal=false
+StartupWMClass=io.foxmusic.FoxMusic
+Categories=AudioVideo;Audio;Music;Player;

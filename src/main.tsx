@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Landscape } from './art'
 import { I } from './icons'
-import { cmd, Data, format, names, modes, initial } from './bridge'
+import { cmd, Data, format, names, initial } from './bridge'
 import { Pages } from './pages'
 import { Visualizer, frame } from './visualizer'
 
@@ -224,10 +224,14 @@ function App() {
     const id = setInterval(() => cmd('load', { period }), 30000)
     return () => clearInterval(id)
   }, [page, period, hidden, mini, full, playing])
-  function selectVisualizer(mode: number) {
-    pref({ mode, lastMode: mode === 4 ? prefs.mode : mode })
+  const visual = (home || page === 4) && !mini && !hidden && playing && prefs.mode !== 4
+  function soundSettings() {
+    if (full) size('normal')
+    go(4)
+    requestAnimationFrame(() =>
+      document.getElementById('visual-settings')?.scrollIntoView({ block: 'center' }),
+    )
   }
-  const visual = home && !mini && !hidden && playing && prefs.mode !== 4
   useEffect(() => cmd('visual', { enabled: visual }), [visual])
   const cover = (
     <div className="cover">
@@ -378,6 +382,7 @@ function App() {
         </div>
       ) : (
         <main>
+          {home && visual && s.audio === 'active' && <Visualizer prefs={prefs} />}
           <header className="between">
             <h2>{full ? 'FoxMusic' : names[page]}</h2>
             <div className="row">
@@ -397,7 +402,12 @@ function App() {
               <div className="deck">
                 {cover}
                 <article>
-                  <div className="eyebrow row">
+                  <button
+                    className="eyebrow row"
+                    onClick={soundSettings}
+                    title="Настройки визуализатора"
+                    aria-label="Настройки визуализатора"
+                  >
                     <I name="wave" size={17} />
                     {playing
                       ? 'Сейчас играет'
@@ -406,7 +416,7 @@ function App() {
                           ? 'На паузе'
                           : 'Готово к прослушиванию'
                         : 'Подключение к Spotify'}
-                  </div>
+                  </button>
                   <div className="between track">
                     <h1 title={title}>{title || (online ? 'Выберите трек' : 'Ждём Spotify')}</h1>
                     <Icon
@@ -433,16 +443,6 @@ function App() {
                       </>
                     )}
                   </div>
-                  {prefs.mode !== 4 && (
-                    <Visualizer
-                      active={visual}
-                      prefs={prefs}
-                      audio={s.audio}
-                      online={online}
-                      choices={s.audioChoices}
-                      selected={s.audioSelected}
-                    />
-                  )}
                   <Progress p={p} />
                   {controls}
                   <div className="volume row">
@@ -458,43 +458,6 @@ function App() {
                   </div>
                 </article>
               </div>
-              <footer className="between">
-                <div className="row scope-tools">
-                  <button
-                    className="scope-toggle"
-                    aria-pressed={prefs.mode !== 4}
-                    aria-label="Визуализатор"
-                    title={prefs.mode === 4 ? 'Включить визуализатор' : 'Выключить визуализатор'}
-                    onClick={() => selectVisualizer(prefs.mode === 4 ? (prefs.lastMode ?? 0) : 4)}
-                  >
-                    <I name="wave" />
-                    <span>Визуализатор</span>
-                    <i aria-hidden="true" />
-                  </button>
-                  <select
-                    aria-label="Режим визуализации"
-                    value={prefs.mode}
-                    onChange={(e) => selectVisualizer(+e.target.value)}
-                  >
-                    {modes.map((n, i) => (
-                      <option key={i} value={i}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {!full && (
-                  <button
-                    onClick={() => {
-                      go(4)
-                      setTimeout(() => document.getElementById('eq')?.scrollIntoView(), 50)
-                    }}
-                  >
-                    <I name="eq" size={19} />
-                    Эквалайзер{s.eq && ' •'}
-                  </button>
-                )}
-              </footer>
             </section>
           ) : (
             <>

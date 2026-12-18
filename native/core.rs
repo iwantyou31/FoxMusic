@@ -261,16 +261,20 @@ fn cover(dir: &Path, url: &str) -> Option<String> {
 }
 pub fn start() -> PathBuf {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    let dir = std::env::var_os("XDG_DATA_HOME")
+    let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"))
-        .join("io.foxmusic.desktop");
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"));
+    let dir = data_home.join("io.foxmusic.desktop");
     let art = dir.join("covers");
     fs::create_dir_all(&art).expect("Не удалось создать каталог FoxMusic");
     session::lock(&dir);
     let icon = dir.join("foxmusic.png");
     fs::write(&icon, include_bytes!("../src-tauri/icons/icon.png"))
         .expect("Не удалось сохранить значок");
+    let registration = std::env::current_exe()
+        .map_err(|e| e.to_string())
+        .and_then(|exe| session::register(&data_home, &icon, &exe));
     let (tx, rx) = mpsc::channel();
     TX.set(tx).unwrap();
     let (atx, arx) = mpsc::channel::<String>();
@@ -340,7 +344,12 @@ pub fn start() -> PathBuf {
                     send("hidden", json!(hidden));
                     continue;
                 }
-                "ready" => send("trayAvailable", json!(tray)),
+                "ready" => {
+                    send("trayAvailable", json!(tray));
+                    if let Err(ref msg) = registration {
+                        error(format!("Не удалось создать ярлык в меню KDE · {msg}"))
+                    }
+                }
                 "hide" if !tray => continue,
                 "close" if tray && prefs["tray"] != false => {
                     window("hide");

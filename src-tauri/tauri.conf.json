@@ -1,7 +1,7 @@
 {
   "productName": "FoxMusic",
-  "version": "0.1.2",
-  "identifier": "io.foxmusic.desktop",
+  "version": "0.1.3",
+  "identifier": "io.foxmusic.FoxMusic",
   "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
   "app": {
     "withGlobalTauri": true,

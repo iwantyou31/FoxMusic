@@ -198,6 +198,9 @@ nav button.current:last-child {
   padding: 4px 0;
 }
 main {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -220,8 +223,7 @@ h2 {
   flex: none;
   position: relative;
 }
-header .icon,
-footer button {
+header .icon {
   background: var(--glass);
   border: 1px solid var(--line);
   color: #dedce0;
@@ -248,7 +250,7 @@ footer button {
   gap: clamp(34px, 5vw, 100px);
   width: 100%;
   max-width: 1220px;
-  padding: 24px 0 40px;
+  padding: 24px 0 clamp(40px, 11vh, 120px);
 }
 .cover {
   position: relative;
@@ -272,6 +274,7 @@ article {
   min-width: 0;
 }
 .eyebrow {
+  padding: 5px 0;
   text-transform: uppercase;
   letter-spacing: 1.8px;
   font-size: 11px;
@@ -364,27 +367,12 @@ button.primary:hover:not(:disabled) {
   width: 9px;
   height: 9px;
 }
-footer,
 .compact,
 .panel {
   background: linear-gradient(120deg, #ffffff09, #ffffff04);
   border: 1px solid var(--line);
   border-radius: 19px;
   backdrop-filter: blur(20px);
-}
-footer {
-  margin: 0 auto 34px;
-  width: 100%;
-  max-width: 1220px;
-  padding: 15px 20px;
-  font-size: 14px;
-}
-footer label > svg,
-footer button svg {
-  color: var(--fire);
-}
-footer select {
-  margin-left: 7px;
 }
 .full .deck {
   max-width: 1500px;
@@ -505,10 +493,6 @@ footer select {
   header {
     height: 72px;
   }
-  footer {
-    flex-wrap: wrap;
-  }
-  footer .scope-toggle span,
   .compact .loop,
   .compact .controls > .icon:first-child {
     display: none;
@@ -671,9 +655,7 @@ input[type='checkbox'] {
     padding: 16px;
   }
 }
-.scope-tools {
-  gap: 4px;
-}
+
 .scope-toggle {
   padding: 9px 10px;
   gap: 8px;
@@ -757,17 +739,35 @@ input[type='checkbox'] {
 .scope-status span {
   overflow-wrap: anywhere;
 }
-.scope canvas:not([hidden]) {
-  display: block;
-  width: 100%;
-  height: 88px;
-  margin-top: 6px;
+/* Isolate the FFT layer so that foreground text and artwork stay sharp. */
+.ambient {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: -1%;
+  width: 102%;
+  height: 102%;
+  opacity: 0.46;
+  filter: blur(4px);
+  mask-image: linear-gradient(to top, #000 0%, #000b 22%, #0006 54%, transparent 98%);
+  animation: ambient-in 0.4s ease-out;
 }
-.scope.mode2 canvas:not([hidden]) {
-  height: 142px;
+.ambient.mode1,
+.ambient.mode2 {
+  opacity: 0.34;
+  mask-image: linear-gradient(to top, #000, #0009 56%, #0007);
+  filter: blur(3px);
 }
-.scope.mode3 canvas:not([hidden]) {
-  height: 46px;
+.ambient.mode3 {
+  filter: blur(2px);
+}
+.eco .ambient {
+  filter: blur(2px);
+}
+@keyframes ambient-in {
+  from {
+    opacity: 0;
+  }
 }
 .micro .icon.active {
   background: #ff893f25;

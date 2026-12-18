@@ -1,6 +1,8 @@
 const assert = require('node:assert')
 let strokes = 0
+let scrolledTo
 global.devicePixelRatio = 1
+global.requestAnimationFrame = (fn) => setTimeout(fn, 1)
 class Element {
   constructor(tag, type = 1) {
     this.tagName = this.nodeName = tag.toUpperCase()
@@ -29,6 +31,9 @@ class Element {
     this.handlers[k] = v
   }
   removeEventListener() {}
+  scrollIntoView() {
+    scrolledTo = this.attributes.id
+  }
   appendChild(e) {
     this.childNodes.push(e)
     e.parentNode = this
@@ -95,7 +100,7 @@ Object.assign(document, {
   defaultView: global,
   documentElement: new Element('html'),
   body: new Element('body'),
-  getElementById: () => root,
+  getElementById: (id) => id === 'root' ? root : [...root.tree()].find((el) => el.attributes.id === id),
   createElement: (t) => new Element(t),
   createElementNS: (ns, t) => Object.assign(new Element(t), { namespaceURI: ns }),
   createTextNode: (t) => Object.assign(new Element('text', 3), { nodeValue: t }),
@@ -136,7 +141,13 @@ async function test() {
   assert(messages.some((m) => m.cmd === 'visual' && m.enabled))
   window.receive({ audio: 'Поток не найден' })
   await wait()
+  assert(!root.textContent.includes('Поток не найден'))
+  assert(!root.textContent.includes('Эквалайзер'))
+  assert(![...root.tree()].some((n) => n.tagName === 'FOOTER'))
+  await click('Настройки визуализатора')
+  assert.equal(scrolledTo, 'visual-settings')
   assert(root.textContent.includes('Поток не найден'))
+  assert(root.textContent.includes('Эквалайзер'))
   await click('Повторить')
   assert(messages.some((m) => m.cmd === 'retry-audio'))
   window.receive({ audioChoices: [{ serial: '667', label: 'audio-src · #667' }] })
@@ -146,7 +157,15 @@ async function test() {
   window.receive({ audio: 'active', audioSelected: 'audio-src · #667' })
   await wait()
   window.receive({ frame: [100, 200, 300] })
+  assert.equal(strokes, 0)
+  await click('Главная')
+  const canvas = [...root.tree()].find((n) => n.tagName === 'CANVAS')
+  assert.equal(canvas.parentNode.tagName, 'MAIN')
+  assert(canvas.props().className.includes('ambient'))
+  assert(!root.textContent.includes('audio-src'))
+  window.receive({ frame: [100, 200, 300] })
   assert.equal(strokes, 1)
+  await click('Настройки')
   await click('Авто')
   assert.deepEqual(messages.at(-1), { cmd: 'audio-source', serial: '0' })
   window.receive({ audioSelected: null })
@@ -156,6 +175,7 @@ async function test() {
   assert.equal(strokes, 1)
   await click('Визуализатор')
   assert.equal(messages.filter((m) => m.cmd === 'visual').at(-1).enabled, true)
+  await click('Главная')
   await click('Пауза')
   await click('Следующий трек')
   await click('В избранное')
@@ -183,6 +203,8 @@ async function test() {
   await wait()
   await click('Развернуть')
   await click('На весь экран')
+  window.receive({ frame: [20, 40, 60] })
+  assert.equal(strokes, 2)
   await click('Вернуться')
   for (const key of ['toggle', 'Next', 'load', 'mini', 'large', 'full', 'normal']) {
     assert(
