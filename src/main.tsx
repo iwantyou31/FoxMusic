@@ -434,7 +434,14 @@ function App() {
                     )}
                   </div>
                   {prefs.mode !== 4 && (
-                    <Visualizer active={visual} prefs={prefs} audio={s.audio} online={online} />
+                    <Visualizer
+                      active={visual}
+                      prefs={prefs}
+                      audio={s.audio}
+                      online={online}
+                      choices={s.audioChoices}
+                      selected={s.audioSelected}
+                    />
                   )}
                   <Progress p={p} />
                   {controls}

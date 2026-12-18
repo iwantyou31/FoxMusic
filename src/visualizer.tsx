@@ -9,11 +9,15 @@ export function Visualizer({
   prefs,
   audio,
   online,
+  choices = [],
+  selected,
 }: {
   active: boolean
   prefs: Data
   audio?: string
   online: boolean
+  choices?: { serial: string; label: string }[]
+  selected?: string | null
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
@@ -87,11 +91,33 @@ export function Visualizer({
     <div className={'scope mode' + prefs.mode + (live ? ' live' : '')}>
       <div className="scope-status" role="status">
         <b>{modes[prefs.mode]}</b>
-        {live ? <span>Spotify · PipeWire</span> : <span>{message}</span>}
+        {live ? <span>{selected || 'Spotify · PipeWire'}</span> : <span>{message}</span>}
+        {active && selected && (
+          <button
+            title="Вернуться к автоматическому поиску Spotify"
+            onClick={() => cmd('audio-source', { serial: '0' })}
+          >
+            Авто
+          </button>
+        )}
         {active && !live && !pending && (
           <button onClick={() => cmd('retry-audio')}>Повторить</button>
         )}
       </div>
+      {active && !live && !pending && choices.length > 0 && (
+        <div className="source-list">
+          <span>Выберите поток, через который играет Spotify</span>
+          {choices.map(({ serial, label }) => (
+            <button
+              key={serial}
+              className="secondary"
+              onClick={() => cmd('audio-source', { serial })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <canvas hidden={!live} ref={ref} aria-label={modes[prefs.mode] + ' · Spotify'} />
     </div>
   )

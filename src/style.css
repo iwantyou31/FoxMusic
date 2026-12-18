@@ -734,6 +734,29 @@ input[type='checkbox'] {
   color: var(--fire);
   padding: 4px 6px;
 }
+.source-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 9px;
+  margin-top: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.source-list span {
+  width: 100%;
+  color: var(--dim);
+}
+.source-list button {
+  color: #ffb583;
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.scope-status span {
+  overflow-wrap: anywhere;
+}
 .scope canvas:not([hidden]) {
   display: block;
   width: 100%;

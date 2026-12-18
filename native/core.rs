@@ -2,6 +2,7 @@ mod audio;
 mod eq;
 mod session;
 mod store;
+mod streams;
 use serde_json::{json, Value as V};
 use std::{
     ffi::{c_char, CStr, CString},
@@ -328,13 +329,13 @@ pub fn start() -> PathBuf {
                 "hidden" | "visible" => {
                     hidden = cmd == "hidden";
                     if hidden {
-                        let _ = audio.send(None);
+                        let _ = audio.send(audio::Request::Configure(None));
                     } else if visual {
-                        let _ = audio.send(Some(if prefs.is_null() {
+                        let _ = audio.send(audio::Request::Configure(Some(if prefs.is_null() {
                             json!({"fps":30,"bands":48})
                         } else {
                             prefs.clone()
-                        }));
+                        })));
                     }
                     send("hidden", json!(hidden));
                     continue;
@@ -367,19 +368,27 @@ pub fn start() -> PathBuf {
                     error("Поток изменился. Эквалайзер отключён")
                 }
             }
+            if cmd == "audio-source" {
+                if visual && !hidden {
+                    let _ = audio.send(audio::Request::Source(
+                        strval(&v["serial"]).parse().unwrap_or(0),
+                    ));
+                }
+                continue;
+            }
             if matches!(cmd, "visual" | "retry-audio") {
                 if cmd == "retry-audio" {
-                    let _ = audio.send(None);
+                    let _ = audio.send(audio::Request::Configure(None));
                 } else {
                     visual = flag(&v["enabled"]);
                 }
-                let _ = audio.send((visual && !hidden).then(|| {
+                let _ = audio.send(audio::Request::Configure((visual && !hidden).then(|| {
                     if prefs.is_null() {
                         json!({"fps":30,"bands":48})
                     } else {
                         prefs.clone()
                     }
-                }));
+                })));
                 continue;
             }
             if matches!(cmd, "ready" | "prefs" | "load" | "delete" | "add") {
@@ -396,7 +405,7 @@ pub fn start() -> PathBuf {
                         }
                         prefs = value;
                         if visual && !hidden {
-                            let _ = audio.send(Some(prefs.clone()));
+                            let _ = audio.send(audio::Request::Configure(Some(prefs.clone())));
                         }
                         db.save(&prefs)?;
                         return Ok(());

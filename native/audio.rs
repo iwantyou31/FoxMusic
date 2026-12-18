@@ -8,31 +8,26 @@ extern "C" {
     fn spectrum(buf: *const f32, rate: i32, bands: i32, result: *mut f32);
 }
 
-// PipeWire's registry omits some client properties. When direct discovery
-// fails, query pipewire-pulse once for the exact object serial, never a sink.
-fn choose_serial(entries: &[V]) -> Option<u64> {
-    let mut found = entries
-        .iter()
-        .filter(|v| eq::spotify(v) && v["corked"] != true);
-    let id = &found.next()?["properties"]["object.serial"];
-    if found.next().is_some() {
-        return None;
-    }
-    id.as_u64()
-        .or_else(|| strval(id).parse().ok())
-        .filter(|n| *n != 0)
+pub enum Request {
+    Configure(Option<V>),
+    Source(u64),
 }
-fn pulse_serial() -> Option<u64> {
-    choose_serial(&eq::list("sink-inputs").ok()?)
+fn report_choices(outputs: &[streams::Output]) {
+    let choices: Vec<V> = outputs
+        .iter()
+        .filter(|s| s.available())
+        .map(|s| json!({"serial":s.serial.to_string(),"label":s.label()}))
+        .collect();
+    send("audioChoices", json!(choices));
 }
 fn reason(status: i32) -> &'static str {
     match status {
         0 => "Нет подключения к PipeWire",
-        1 => "Поток Spotify не найден. Выберите этот компьютер в Spotify.",
+        1 => "Не удалось определить поток Spotify",
         2 => "У Spotify нет выходного аудиопорта",
         3 => "PipeWire не открыл порт визуализатора",
         4 => "PipeWire не соединил аудиопорты",
-        _ => "Порты найдены, но звук от Spotify не поступает",
+        _ => "Порты найдены, но звук не поступает",
     }
 }
 
@@ -57,10 +52,12 @@ impl Drop for Capture {
     }
 }
 
-pub fn worker() -> Sender<Option<V>> {
-    let (tx, rx) = mpsc::channel::<Option<V>>();
+pub fn worker() -> Sender<Request> {
+    let (tx, rx) = mpsc::channel::<Request>();
     thread::spawn(move || {
         let mut cap = None;
+        let mut manual = 0;
+        let mut selected_name = String::new();
         let mut cfg = V::Null;
         let mut pcm = [0f32; 4096];
         let mut last = Instant::now();
@@ -87,8 +84,39 @@ pub fn worker() -> Sender<Option<V>> {
                 Duration::from_micros(1000000 / fps as u64)
             };
             match rx.recv_timeout(timeout) {
-                Ok(Some(v)) => cfg = v,
-                Ok(None) => {
+                Ok(Request::Source(id)) => {
+                    if cfg.is_null() {
+                        continue;
+                    }
+                    if id != 0 {
+                        let outputs = streams::inspect(false);
+                        report_choices(&outputs);
+                        let Some(selected) =
+                            outputs.iter().find(|s| s.serial == id && s.available())
+                        else {
+                            error("Этот поток уже недоступен. Включите музыку и выберите источник снова.");
+                            continue;
+                        };
+                        selected_name = selected.label();
+                        send("audioSelected", json!(selected_name));
+                    } else {
+                        send("audioSelected", V::Null);
+                    }
+                    manual = id;
+                    drop(cap.take());
+                    let chosen = Capture::new(manual);
+                    if chosen.0.is_null() {
+                        update(reason(0));
+                        continue;
+                    }
+                    cap = Some(chosen);
+                    last = Instant::now();
+                    sound = last;
+                    tried_serial = false;
+                    update("connecting");
+                }
+                Ok(Request::Configure(Some(v))) => cfg = v,
+                Ok(Request::Configure(None)) => {
                     cap = None;
                     cfg = V::Null;
                     update("idle");
@@ -101,7 +129,17 @@ pub fn worker() -> Sender<Option<V>> {
                 continue;
             }
             if cap.is_none() {
-                let next = Capture::new(0);
+                // PipeWire can reuse a serial after a server restart. Revalidate any
+                // previous choice before resuming after pause or a reconnect.
+                if manual != 0
+                    && !streams::inspect(false)
+                        .iter()
+                        .any(|s| s.serial == manual && s.label() == selected_name && !s.excluded)
+                {
+                    manual = 0;
+                    send("audioSelected", V::Null);
+                }
+                let next = Capture::new(manual);
                 if next.0.is_null() {
                     update(reason(0));
                     continue;
@@ -121,11 +159,26 @@ pub fn worker() -> Sender<Option<V>> {
                 let status = capture.status();
                 if !tried_serial {
                     tried_serial = true;
-                    if let Some(serial) = pulse_serial() {
-                        drop(cap.take());
-                        cap = Some(Capture::new(serial));
-                        last = Instant::now();
+                    let outputs = streams::inspect(false);
+                    report_choices(&outputs);
+                    if manual != 0 && !outputs.iter().any(|s| s.serial == manual && s.available()) {
+                        manual = 0;
+                        send("audioSelected", V::Null);
+                        cap = None;
                         continue;
+                    }
+                    if manual == 0 {
+                        if let Some(serial) = streams::select(&outputs) {
+                            drop(cap.take());
+                            let discovered = Capture::new(serial);
+                            if discovered.0.is_null() {
+                                update(reason(0));
+                                continue;
+                            }
+                            cap = Some(discovered);
+                            last = Instant::now();
+                            continue;
+                        }
                     }
                 }
                 update(reason(status));
@@ -183,34 +236,45 @@ fn frequency() {
     assert_eq!(bins, [0.; 48]);
 }
 pub fn probe() -> &'static str {
-    let mut cap = Capture::new(0);
+    let outputs = streams::inspect(true);
+    let explicit = std::env::args().skip_while(|v| v != "--stream").nth(1);
+    let serial = if let Some(ref id) = explicit {
+        let Some(chosen) = outputs
+            .iter()
+            .find(|s| s.available() && s.serial.to_string() == *id)
+        else {
+            return "Запрошенный поток недоступен или приостановлен";
+        };
+        println!("Проверка выбранного выхода · {}", chosen.label());
+        chosen.serial
+    } else {
+        streams::select(&outputs).unwrap_or_default()
+    };
+    let cap = Capture::new(serial);
     if cap.0.is_null() {
         return reason(0);
     }
     let mut pcm = [0.; 4096];
-    for pass in 0..2 {
-        thread::sleep(Duration::from_millis(850));
+    let mut silence = false;
+    for _ in 0..10 {
+        thread::sleep(Duration::from_millis(120));
         if cap.read(&mut pcm) > 0 {
             if pcm.iter().any(|v| v.abs() > 0.00001) {
-                return "поступает звук Spotify";
+                return if explicit.is_some() {
+                    "поступает звук выбранного приложения"
+                } else {
+                    "поступает звук Spotify"
+                };
             }
-            return "поток подключён, но в нём тишина";
-        }
-        if pass == 0 {
-            let Some(serial) = pulse_serial() else { break };
-            drop(cap);
-            cap = Capture::new(serial);
+            silence = true;
         }
     }
-    reason(cap.status())
-}
-#[test]
-fn only_active_spotify() {
-    let app = json!({"properties":{"application.process.binary":"spotify","object.serial":"102"}});
-    let browser = json!({"properties":{"application.name":"Browser","object.serial":"101"}});
-    let mut stopped = app.clone();
-    stopped["corked"] = json!(true);
-    assert_eq!(choose_serial(&[browser.clone(), stopped]), None);
-    assert_eq!(choose_serial(&[browser, app.clone()]), Some(102));
-    assert_eq!(choose_serial(&[app.clone(), app]), None);
+    if silence {
+        return "поток подключён, но в нём тишина";
+    }
+    let status = cap.status();
+    if status == 1 && outputs.iter().any(|s| s.available()) {
+        return "Выберите выход приложения в визуализаторе или проверьте его через --diagnose --stream НОМЕР";
+    }
+    reason(status)
 }
