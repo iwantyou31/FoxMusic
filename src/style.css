@@ -91,3 +91,26 @@ footer select{margin-left:7px}
  .normal{flex-direction:column}aside{flex:0 0 56px;order:2;padding:4px;display:block}.brand{display:none}nav{margin:0;display:flex;justify-content:space-around}nav button:last-child{margin:0;border:0}nav button{padding:10px}
  .compact:not(.micro .compact) .cover{display:none}header .row{gap:3px}h2{font-size:18px}
 }
+.panel{padding:21px 23px;margin-bottom:16px}
+.stack{display:grid;gap:17px}
+.wrap{flex-wrap:wrap}
+.grow{flex:1;min-width:175px!important}
+.secondary,.file,.tabs button.active{background:#ffffff0b}
+.tabs{gap:6px;margin:17px 0}
+.tabs button,.file{font-size:14px;overflow-wrap:anywhere}
+.file{cursor:pointer;padding:11px 15px;border-radius:12px}
+.file input{display:none}
+.item{border-bottom:1px solid var(--line);padding:13px 0}
+.item small{max-width:38%;overflow-wrap:anywhere}
+.empty{display:grid;gap:12px;justify-items:center;text-align:center;padding:55px 8px;color:var(--dim)}
+.empty svg{color:var(--fire)}
+.metrics,.ranks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.metrics h2{margin-top:7px}
+.ranks{grid-template-columns:repeat(2,minmax(0,1fr))}
+.chart{display:flex;gap:10px;height:176px;margin-top:22px;overflow-x:auto;padding-bottom:7px}
+.chart div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:5px;flex:1}
+.chart i{width:85%;max-width:56px;background:linear-gradient(#ffab66,#e46024);border-radius:8px 8px 3px 3px}
+.chart small{font-size:11px}
+.setting{display:grid;gap:18px;align-items:center;grid-template-columns:minmax(115px,1fr) 1fr 30px}
+input[type=checkbox]{width:19px;height:19px}
+@media(max-width:740px){.ranks,.metrics{grid-template-columns:1fr}.panel{padding:16px}}

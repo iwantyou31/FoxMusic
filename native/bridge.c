@@ -179,3 +179,26 @@ void gui(const char*html,const char*icon){
     gtk_main();
 }
 #endif
+sqlite3* db_open(const char*path){
+    sqlite3*db=NULL;
+    if(sqlite3_open(path,&db)!=SQLITE_OK){sqlite3_close(db);return NULL;}
+    sqlite3_busy_timeout(db,2000);
+    return db;
+}
+// Statements returning data use a single JSON column. All values are bound separately.
+char* query_db(sqlite3*db,const char*sql,const char**values,int n){
+    sqlite3_stmt*st=NULL;
+    if(sqlite3_prepare_v2(db,sql,-1,&st,NULL)!=SQLITE_OK)return g_strdup(sqlite3_errmsg(db));
+    for(int i=0;i<n;++i)sqlite3_bind_text(st,i+1,values[i],-1,SQLITE_STATIC);
+    GString*out=g_string_new("[");
+    int rc;
+    while((rc=sqlite3_step(st))==SQLITE_ROW){
+        if(out->len>1)g_string_append_c(out,',');
+        const char*row=(const char*)sqlite3_column_text(st,0);
+        g_string_append(out,row?row:"null");
+    }
+    sqlite3_finalize(st);
+    if(rc!=SQLITE_DONE){g_string_free(out,TRUE);return g_strdup(sqlite3_errmsg(db));}
+    g_string_append_c(out,']');
+    return g_string_free(out,FALSE);
+}

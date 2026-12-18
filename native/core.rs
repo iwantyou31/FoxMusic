@@ -1,3 +1,4 @@
+mod store;
 use serde_json::{json,Value as V};
 use std::{ffi::{CStr,CString,c_char},sync::{OnceLock,mpsc::{self,Sender}},path::{Path,PathBuf},thread,time::{Instant,Duration},process::Command,fs};
 extern "C" {
@@ -145,6 +146,11 @@ pub fn start()->PathBuf{
  send("art",json!({"url":url,"data":cover(&art,&url)}));
  });
  thread::spawn(move||{
+ let db=store::Store::open(&dir.join("foxmusic.sqlite3"));
+ let mut counter=store::Counter::new();
+ let mut prefs=db.as_ref().ok().and_then(|d|d.prefs().ok()).unwrap_or(V::Null);
+ let mut period=2;
+ let mut seek=false;
  let mut ready=false;
  let mut first=true;
  let mut player=V::Null;
@@ -155,16 +161,28 @@ pub fn start()->PathBuf{
  let v=rx.recv_timeout(next.saturating_duration_since(Instant::now())).unwrap_or_else(|_|json!({"cmd":"tick"}));
  let cmd=strval(&v["cmd"]);
  if cmd=="ready"{ready=true;}else if !ready && cmd=="tick"{next=Instant::now()+Duration::from_secs(2);continue}
+ if matches!(cmd,"ready"|"prefs"|"load"|"delete"|"add"){
+ let result=(||->Result<(),String>{
+ let db=db.as_ref().map_err(Clone::clone)?;
+ if cmd=="prefs"{prefs=v["prefs"].clone();db.save(&prefs)?;return Ok(())}
+ if cmd=="ready"&&!prefs.is_null(){send("prefs",prefs.clone());}
+ if cmd=="add"||cmd=="delete"{let count=db.edit(&v)?;if cmd=="add"{error(format!("Добавлено в подборку · {count}"))}}
+ send("library",db.library()?);
+ if cmd=="load"{period=num(&v["period"]);send("history",db.history()?);send("stats",db.stats(period)?);}
+ Ok(())
+ })();if let Err(e)=result{error(e)}
+ if cmd!="ready"{continue}
+ }
  match cmd{
  "exit"|"close"|"both"=>{
  if cmd=="both"{if let Err(e)=action(&player,&json!({"cmd":"Quit"})){error(e);continue}}
- window("exit");break
+ if let Ok(ref d)=db{let _=counter.update(d,&V::Null,Instant::now(),false);} window("exit");break
  },
  "hide"|"show"|"full"|"normal"|"mini"|"large"|"pin"|"unpin"=>{window(cmd);continue},
  "launch"=>{if let Err(e)=launch(){error(e)}},
  "owner"=>unsafe{forget_interface()},
  "refresh"|"seeked"=>{
- if !pending{next=Instant::now()+Duration::from_millis(45);pending=true;}
+ seek|=cmd=="seeked";if !pending{next=Instant::now()+Duration::from_millis(45);pending=true;}
  continue
  },
  "tick"|"ready"=>{},
@@ -172,6 +190,8 @@ pub fn start()->PathBuf{
  }
  pending=false;
  player=read_player();
+ if let Ok(ref d)=db{if let Err(e)=counter.update(d,&player,Instant::now(),seek||cmd=="position"){error(e)}}
+ seek=false;
  if player["status"]!="bus"&&first{
  first=false;
  if player["status"]=="absent"{if let Err(e)=launch(){error(e)}}
