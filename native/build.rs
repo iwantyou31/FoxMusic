@@ -2,7 +2,7 @@ use std::process::Command;
 fn native(standalone:bool){
     let out=std::env::var("OUT_DIR").unwrap();
     let mut pkg=Command::new("pkg-config");
-    pkg.args(["--cflags","--libs","webkit2gtk-4.1","ayatana-appindicator3-0.1","json-glib-1.0","sqlite3","fftw3f","libpipewire-0.3"]);
+    pkg.args(["--cflags","--libs","webkit2gtk-4.1","ayatana-appindicator3-0.1","json-glib-1.0","sqlite3","fftw3f","libpipewire-0.3","xcb"]);
     let info=pkg.output().unwrap();
     assert!(info.status.success(),"{}",String::from_utf8_lossy(&info.stderr));
     let mut cc=Command::new("cc");

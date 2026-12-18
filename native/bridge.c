@@ -113,11 +113,13 @@ char* sample_dict(void){
     return serialize(v);
 }
 static GtkWindow*window;
+#include "tray.h"
 static void (*evaluate)(const char*);
 static void (*finish)(void);
 static gboolean deliver(gpointer data){
     const char*script=data;
     if(!strcmp(script,"exit"))finish();
+    else if(g_str_has_prefix(script,"menu:"))tray_state(script+5);
     else if(!strcmp(script,"hide"))gtk_widget_hide(GTK_WIDGET(window));
     else if(!strcmp(script,"show"))gtk_window_present(window);
     else if(!strcmp(script,"full"))gtk_window_fullscreen(window);
@@ -139,6 +141,7 @@ static gboolean request_exit(gpointer unused){fox_dispatch("exit");return G_SOUR
 void setup_window(GtkWindow*w,void (*eval)(const char*),void (*quit)(void),const char*icon){
     window=w;evaluate=eval;finish=quit;
     gtk_window_set_icon_from_file(w,icon,NULL);
+    setup_tray(icon);
     g_unix_signal_add(SIGTERM,request_exit,NULL);
     g_unix_signal_add(SIGINT,request_exit,NULL);
 }
@@ -203,3 +206,33 @@ char* query_db(sqlite3*db,const char*sql,const char**values,int n){
     return g_string_free(out,FALSE);
 }
 #include "audio.h"
+#include <xcb/xcb.h>
+static xcb_atom_t atom(xcb_connection_t*c,const char*name){
+ g_autofree xcb_intern_atom_reply_t*r=xcb_intern_atom_reply(c,xcb_intern_atom(c,0,strlen(name),name),NULL);
+ return r?r->atom:0;
+}
+static xcb_get_property_reply_t*prop(xcb_connection_t*c,xcb_window_t w,xcb_atom_t a){
+ return xcb_get_property_reply(c,xcb_get_property(c,0,w,a,XCB_GET_PROPERTY_TYPE_ANY,0,4096),NULL);
+}
+// Ask the WM to iconify only the newly spawned client's X11 window.
+void minimize_spotify(uint32_t pid){
+ if(!g_getenv("DISPLAY"))return;
+ xcb_connection_t*c=xcb_connect(NULL,NULL);
+ if(xcb_connection_has_error(c)){xcb_disconnect(c);return;}
+ xcb_window_t root=xcb_setup_roots_iterator(xcb_get_setup(c)).data->root;
+ xcb_atom_t list=atom(c,"_NET_CLIENT_LIST"),owner=atom(c,"_NET_WM_PID"),change=atom(c,"WM_CHANGE_STATE");
+ for(int k=0;k<24;k++){
+ g_usleep(400000);
+ g_autofree xcb_get_property_reply_t*clients=prop(c,root,list);
+ if(!clients||clients->format!=32)continue;
+ xcb_window_t*windows=xcb_get_property_value(clients);
+ for(unsigned i=0;i<clients->value_len;i++){
+ g_autofree xcb_get_property_reply_t*p=prop(c,windows[i],owner);
+ if(!p||p->format!=32||!p->value_len||*(uint32_t*)xcb_get_property_value(p)!=pid)continue;
+ xcb_client_message_event_t msg={.response_type=XCB_CLIENT_MESSAGE,.format=32,.window=windows[i],.type=change,.data.data32={3}};
+ xcb_send_event(c,0,root,XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT|XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,(char*)&msg);
+ xcb_flush(c);k=24;break;
+ }
+ }
+ xcb_disconnect(c);
+}

@@ -1,4 +1,4 @@
-mod eq;mod store;mod audio;
+mod eq;mod session;mod store;mod audio;
 use serde_json::{json,Value as V};
 use std::{ffi::{CStr,CString,c_char},sync::{OnceLock,mpsc::{self,Sender}},path::{Path,PathBuf},thread,time::{Instant,Duration},process::Command,fs};
 extern "C" {
@@ -33,6 +33,8 @@ fn running()->bool{
 fn launch()->Result<(),String>{
  if !running(){
  let mut child=Command::new("/opt/spotify/spotify").spawn().map_err(|e|format!("Не удалось запустить Spotify · {e}"))?;
+ let pid=child.id();
+ thread::spawn(move||{extern "C"{fn minimize_spotify(pid:u32);}unsafe{minimize_spotify(pid)}});
  thread::spawn(move||{let _=child.wait();});
  }
  Ok(())
@@ -136,7 +138,7 @@ pub fn start()->PathBuf{
  let dir=std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(||home.join(".local/share")).join("io.foxmusic.desktop");
  let art=dir.join("covers");
  fs::create_dir_all(&art).expect("Не удалось создать каталог FoxMusic");
- let icon=dir.join("foxmusic.png");
+ session::lock(&dir);let icon=dir.join("foxmusic.png");
  fs::write(&icon,include_bytes!("../src-tauri/icons/icon.png")).expect("Не удалось сохранить значок");
  let (tx,rx)=mpsc::channel();
  TX.set(tx).unwrap();
@@ -155,6 +157,7 @@ pub fn start()->PathBuf{
  let mut visual=false;
  let mut eq:Option<eq::Equalizer>=None;
  let mut check_eq=Instant::now();
+ let mut tray=false;
  let mut ready=false;
  let mut first=true;
  let mut player=V::Null;
@@ -165,6 +168,14 @@ pub fn start()->PathBuf{
  let v=rx.recv_timeout(next.saturating_duration_since(Instant::now())).unwrap_or_else(|_|json!({"cmd":"tick"}));
  let cmd=strval(&v["cmd"]);
  if cmd=="ready"{ready=true;}else if !ready && cmd=="tick"{next=Instant::now()+Duration::from_secs(2);continue}
+ match cmd{
+ "tray-up"|"tray-down"=>{tray=cmd=="tray-up";if !tray{window("show")}send("trayAvailable",json!(tray));continue},
+ "hidden"|"visible"=>{send("hidden",json!(cmd=="hidden"));continue},
+ "ready"=>send("trayAvailable",json!(tray)),
+ "hide" if !tray=>continue,
+ "close" if tray&&prefs["tray"]!=false=>{window("hide");continue},
+ _=>{}
+ }
  if cmd=="eq"{
  drop(eq.take());
  if let Some(gains)=v.get("gains"){
@@ -180,7 +191,13 @@ pub fn start()->PathBuf{
  if matches!(cmd,"ready"|"prefs"|"load"|"delete"|"add"){
  let result=(||->Result<(),String>{
  let db=db.as_ref().map_err(Clone::clone)?;
- if cmd=="prefs"{prefs=v["prefs"].clone();if visual{let _=audio.send(Some(prefs.clone()));}db.save(&prefs)?;return Ok(())}
+ if cmd=="prefs"{
+ let mut value=v["prefs"].clone();
+ if flag(&prefs["auto"])!=flag(&value["auto"]){
+ if let Err(e)=session::autostart(flag(&value["auto"])){
+ value["auto"]=json!(flag(&prefs["auto"]));send("prefs",value.clone());error(e);
+ }}
+ prefs=value;if visual{let _=audio.send(Some(prefs.clone()));}db.save(&prefs)?;return Ok(())}
  if cmd=="ready"&&!prefs.is_null(){send("prefs",prefs.clone());}
  if cmd=="add"||cmd=="delete"{let count=db.edit(&v)?;if cmd=="add"{error(format!("Добавлено в подборку · {count}"))}}
  send("library",db.library()?);
@@ -214,6 +231,8 @@ pub fn start()->PathBuf{
  }
  let new_url=strval(&player["Metadata"]["mpris:artUrl"]);
  if new_url!=url||cmd=="ready"{url=new_url.into();let _=atx.send(url.clone());}
+ let toggle=if flag(&player["PlayPause"]){"PlayPause"}else if player["PlaybackStatus"]=="Playing"{"Pause"}else{"Play"};
+ window(&format!("menu:1{}{}{}1{}",allowed(&player,"Previous") as u8,allowed(&player,toggle) as u8,allowed(&player,"Next") as u8,allowed(&player,"Quit") as u8));
  send("player",player.clone());
  next=Instant::now()+Duration::from_secs(if player["PlaybackStatus"]=="Playing"{5}else if player["status"]=="online"{25}else{3});
  }
