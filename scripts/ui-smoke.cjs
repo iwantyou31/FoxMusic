@@ -129,8 +129,11 @@ async function test() {
   await click('Развернуть')
   await click('На весь экран')
   await click('Вернуться')
-  for(const key of ['toggle','Next','load','mini','large','full','normal']){
-    assert(messages.some(m=>m.cmd===key),key)
+  for (const key of ['toggle', 'Next', 'load', 'mini', 'large', 'full', 'normal']) {
+    assert(
+      messages.some((m) => m.cmd === key),
+      key,
+    )
   }
   console.log('React · команды воспроизведения, библиотека, разделы и режимы окна прошли проверку')
   process.exit(0)

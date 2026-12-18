@@ -27,15 +27,20 @@ impl Store {
         }
         let db = Self(ptr);
         for sql in [
- "CREATE TABLE IF NOT EXISTS prefs(id INTEGER PRIMARY KEY, data TEXT NOT NULL)",
- "CREATE TABLE IF NOT EXISTS library(id INTEGER PRIMARY KEY,collection TEXT,uri TEXT,title TEXT,artist TEXT,album TEXT, UNIQUE(collection,uri,title,artist))",
- "CREATE TABLE IF NOT EXISTS listens(id INTEGER PRIMARY KEY,uri TEXT,title TEXT,artist TEXT,album TEXT,started INTEGER,last INTEGER,ms INTEGER DEFAULT 0)",
- "CREATE TABLE IF NOT EXISTS slices(play INTEGER,hour INTEGER,ms INTEGER,PRIMARY KEY(play,hour))",
- "CREATE TABLE IF NOT EXISTS artists(play INTEGER, name TEXT, PRIMARY KEY(play,name))",
- "CREATE INDEX IF NOT EXISTS by_hour ON slices(hour)",
- ] {
- db.q(sql,&[])?;
- }
+            "CREATE TABLE IF NOT EXISTS prefs(id INTEGER PRIMARY KEY, data TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS library(
+                id INTEGER PRIMARY KEY, collection TEXT, uri TEXT, title TEXT,
+                artist TEXT, album TEXT, UNIQUE(collection,uri,title,artist))",
+            "CREATE TABLE IF NOT EXISTS listens(
+                id INTEGER PRIMARY KEY, uri TEXT, title TEXT, artist TEXT,
+                album TEXT, started INTEGER, last INTEGER, ms INTEGER DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS slices(
+                play INTEGER, hour INTEGER, ms INTEGER, PRIMARY KEY(play,hour))",
+            "CREATE TABLE IF NOT EXISTS artists(play INTEGER, name TEXT, PRIMARY KEY(play,name))",
+            "CREATE INDEX IF NOT EXISTS by_hour ON slices(hour)",
+        ] {
+            db.q(sql, &[])?;
+        }
         Ok(db)
     }
     fn q(&self, sql: &str, values: &[&str]) -> Result<V> {
@@ -83,6 +88,9 @@ impl Store {
             return Err("Проверьте название подборки".into());
         }
         let text = strval(&v["text"]);
+        if text.lines().take(10001).count() > 10000 {
+            return Err("В файле больше 10 000 строк".into());
+        }
         if text.len() > 2_000_000 {
             return Err("Файл больше 2 МБ".into());
         }

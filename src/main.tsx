@@ -132,7 +132,6 @@ function App() {
     prefs: initial,
     library: [],
     history: [],
-    collections: [],
     stats: {},
   })
   const [page, go] = useState(0),
@@ -190,7 +189,6 @@ function App() {
       }
       if (e.player) e.player.stamp = performance.now()
       if (e.hidden !== undefined) hide(e.hidden)
-      if (e.navigate !== undefined) go(e.navigate)
       update((v) => ({ ...v, ...e }))
     }
     cmd('ready')
@@ -215,8 +213,12 @@ function App() {
     return () => window.removeEventListener('keydown', key)
   }, [mode])
   useEffect(() => {
-    if (page > 0) cmd('load', { period })
-  }, [page, period])
+    if (page < 2 || page > 3 || hidden || mini || full) return
+    cmd('load', { period })
+    if (!playing) return
+    const id = setInterval(() => cmd('load', { period }), 30000)
+    return () => clearInterval(id)
+  }, [page, period, hidden, mini, full, playing])
   const visual = home && !mini && !hidden && playing && prefs.mode !== 4
   useEffect(() => cmd('visual', { enabled: visual }), [visual])
   const cover = (

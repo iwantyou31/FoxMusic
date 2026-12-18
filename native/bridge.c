@@ -16,6 +16,8 @@
 extern void fox_dispatch(const char *);
 static GDBusConnection *bus;
 static GDBusNodeInfo *info;
+static GVariant *root_caps;
+static gint64 refresh_root;
 static void change(GDBusConnection *c, const char *s, const char *p, const char *i, const char *m,
                    GVariant *v, gpointer data) {
     fox_dispatch(data);
@@ -23,6 +25,8 @@ static void change(GDBusConnection *c, const char *s, const char *p, const char 
 int connect_bus(void) {
     if (bus && !g_dbus_connection_is_closed(bus))
         return 1;
+    g_clear_pointer(&root_caps, g_variant_unref);
+    g_clear_pointer(&info, g_dbus_node_info_unref);
     g_clear_object(&bus);
     bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
     if (!bus)
@@ -52,7 +56,10 @@ static gchar *serialize(GVariant *dict) {
     g_autoptr(JsonNode) node = json_gvariant_serialize(dict);
     return json_to_string(node, FALSE);
 }
-void forget_interface(void) { g_clear_pointer(&info, g_dbus_node_info_unref); }
+void forget_interface(void) {
+    g_clear_pointer(&info, g_dbus_node_info_unref);
+    g_clear_pointer(&root_caps, g_variant_unref);
+}
 char *snapshot(void) {
     if (!connect_bus())
         return g_strdup("{\"status\":\"bus\"}");
@@ -96,18 +103,19 @@ char *snapshot(void) {
             g_variant_dict_insert_value(&d, "Position", p);
         }
     }
+    if (!root_caps || g_get_monotonic_time() >= refresh_root) {
+        g_clear_pointer(&root_caps, g_variant_unref);
+        g_autoptr(GVariant) caps = call(PROPS, "GetAll", g_variant_new("(s)", ROOT), NULL);
+        if (caps)
+            root_caps = g_variant_get_child_value(caps, 0);
+        refresh_root = g_get_monotonic_time() + 30 * G_TIME_SPAN_SECOND;
+    }
     for (int k = 0; k < 2; k++) {
         const char *n = k ? "Quit" : "Raise";
         g_autofree char *key = g_strconcat("Can", n, NULL);
-        g_autoptr(GVariant) flag =
-            method(r, n) ? call(PROPS, "Get", g_variant_new("(ss)", ROOT, key), NULL) : NULL;
         gboolean value = FALSE;
-        if (flag) {
-            g_autoptr(GVariant) f = NULL;
-            g_variant_get(flag, "(v)", &f);
-            if (g_variant_is_of_type(f, G_VARIANT_TYPE_BOOLEAN))
-                value = g_variant_get_boolean(f);
-        }
+        if (root_caps && method(r, n))
+            g_variant_lookup(root_caps, key, "b", &value);
         g_variant_dict_insert(&d, n, "b", value);
     }
     g_autoptr(GVariant) full = g_variant_ref_sink(g_variant_dict_end(&d));
@@ -169,9 +177,10 @@ static gboolean deliver(gpointer data) {
         gtk_window_fullscreen(window);
     else if (!strcmp(script, "normal"))
         gtk_window_unfullscreen(window);
-    else if (!strcmp(script, "mini"))
+    else if (!strcmp(script, "mini")) {
+        gtk_window_unmaximize(window);
         gtk_window_resize(window, 420, 150);
-    else if (!strcmp(script, "large"))
+    } else if (!strcmp(script, "large"))
         gtk_window_resize(window, 1180, 780);
     else if (!strcmp(script, "pin"))
         gtk_window_set_keep_above(window, TRUE);
@@ -184,10 +193,12 @@ static gboolean deliver(gpointer data) {
 void post(const char *script) {
     g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, deliver, g_strdup(script), g_free);
 }
+#ifdef STANDALONE
 static gboolean close_window(GtkWidget *w, GdkEvent *e, gpointer data) {
     fox_dispatch("close");
     return TRUE;
 }
+#endif
 static gboolean request_exit(gpointer unused) {
     fox_dispatch("exit");
     return G_SOURCE_CONTINUE;

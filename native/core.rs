@@ -292,6 +292,7 @@ pub fn start() -> PathBuf {
         let mut seek = false;
         let audio = audio::worker();
         let mut visual = false;
+        let mut hidden = false;
         let mut eq: Option<eq::Equalizer> = None;
         let mut check_eq = Instant::now();
         let mut tray = false;
@@ -324,7 +325,17 @@ pub fn start() -> PathBuf {
                     continue;
                 }
                 "hidden" | "visible" => {
-                    send("hidden", json!(cmd == "hidden"));
+                    hidden = cmd == "hidden";
+                    if hidden {
+                        let _ = audio.send(None);
+                    } else if visual {
+                        let _ = audio.send(Some(if prefs.is_null() {
+                            json!({"fps":30,"bands":48})
+                        } else {
+                            prefs.clone()
+                        }));
+                    }
+                    send("hidden", json!(hidden));
                     continue;
                 }
                 "ready" => send("trayAvailable", json!(tray)),
@@ -357,7 +368,7 @@ pub fn start() -> PathBuf {
             }
             if cmd == "visual" {
                 visual = flag(&v["enabled"]);
-                let _ = audio.send(visual.then(|| {
+                let _ = audio.send((visual && !hidden).then(|| {
                     if prefs.is_null() {
                         json!({"fps":30,"bands":48})
                     } else {
@@ -379,7 +390,7 @@ pub fn start() -> PathBuf {
                             }
                         }
                         prefs = value;
-                        if visual {
+                        if visual && !hidden {
                             let _ = audio.send(Some(prefs.clone()));
                         }
                         db.save(&prefs)?;
@@ -515,7 +526,11 @@ pub fn start() -> PathBuf {
             send("player", player.clone());
             next = Instant::now()
                 + Duration::from_secs(if player["PlaybackStatus"] == "Playing" {
-                    5
+                    if flag(&prefs["eco"]) || hidden {
+                        6
+                    } else {
+                        5
+                    }
                 } else if player["status"] == "online" {
                     25
                 } else {
