@@ -1,4 +1,4 @@
-mod store;
+mod store;mod audio;
 use serde_json::{json,Value as V};
 use std::{ffi::{CStr,CString,c_char},sync::{OnceLock,mpsc::{self,Sender}},path::{Path,PathBuf},thread,time::{Instant,Duration},process::Command,fs};
 extern "C" {
@@ -151,6 +151,8 @@ pub fn start()->PathBuf{
  let mut prefs=db.as_ref().ok().and_then(|d|d.prefs().ok()).unwrap_or(V::Null);
  let mut period=2;
  let mut seek=false;
+ let audio=audio::worker();
+ let mut visual=false;
  let mut ready=false;
  let mut first=true;
  let mut player=V::Null;
@@ -161,10 +163,11 @@ pub fn start()->PathBuf{
  let v=rx.recv_timeout(next.saturating_duration_since(Instant::now())).unwrap_or_else(|_|json!({"cmd":"tick"}));
  let cmd=strval(&v["cmd"]);
  if cmd=="ready"{ready=true;}else if !ready && cmd=="tick"{next=Instant::now()+Duration::from_secs(2);continue}
+ if cmd=="visual"{visual=flag(&v["enabled"]);let _=audio.send(visual.then(||if prefs.is_null(){json!({"fps":30,"bands":48})}else{prefs.clone()}));continue}
  if matches!(cmd,"ready"|"prefs"|"load"|"delete"|"add"){
  let result=(||->Result<(),String>{
  let db=db.as_ref().map_err(Clone::clone)?;
- if cmd=="prefs"{prefs=v["prefs"].clone();db.save(&prefs)?;return Ok(())}
+ if cmd=="prefs"{prefs=v["prefs"].clone();if visual{let _=audio.send(Some(prefs.clone()));}db.save(&prefs)?;return Ok(())}
  if cmd=="ready"&&!prefs.is_null(){send("prefs",prefs.clone());}
  if cmd=="add"||cmd=="delete"{let count=db.edit(&v)?;if cmd=="add"{error(format!("Добавлено в подборку · {count}"))}}
  send("library",db.library()?);

@@ -202,3 +202,4 @@ char* query_db(sqlite3*db,const char*sql,const char**values,int n){
     g_string_append_c(out,']');
     return g_string_free(out,FALSE);
 }
+#include "audio.h"
