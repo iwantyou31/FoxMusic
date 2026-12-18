@@ -1,1 +1,4 @@
-include!("../native/build.rs"); fn main(){native(true)}
+include!("../native/build.rs");
+fn main() {
+    native(true)
+}

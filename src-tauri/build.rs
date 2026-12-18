@@ -1,1 +1,5 @@
-include!("../native/build.rs"); fn main(){native(false);tauri_build::build()}
+include!("../native/build.rs");
+fn main() {
+    native(false);
+    tauri_build::build()
+}

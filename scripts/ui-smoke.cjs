@@ -1,0 +1,141 @@
+const assert = require('node:assert')
+class Element {
+  constructor(tag, type = 1) {
+    this.tagName = this.nodeName = tag.toUpperCase()
+    this.nodeType = type
+    this.ownerDocument = global.document
+    this.childNodes = []
+    this.style = {
+      setProperty(k, v) {
+        this[k] = v
+      },
+      removeProperty(k) {
+        delete this[k]
+      },
+    }
+    this.namespaceURI = 'http://www.w3.org/1999/xhtml'
+    this.attributes = {}
+    this.handlers = {}
+  }
+  setAttribute(k, v) {
+    this.attributes[k] = v
+  }
+  removeAttribute(k) {
+    delete this.attributes[k]
+  }
+  addEventListener(k, v) {
+    this.handlers[k] = v
+  }
+  removeEventListener() {}
+  appendChild(e) {
+    this.childNodes.push(e)
+    e.parentNode = this
+  }
+  removeChild(e) {
+    this.childNodes.splice(this.childNodes.indexOf(e), 1)
+  }
+  insertBefore(e, b) {
+    this.childNodes.splice(this.childNodes.indexOf(b), 0, e)
+    e.parentNode = this
+  }
+  get firstChild() {
+    return this.childNodes[0]
+  }
+  get lastChild() {
+    return this.childNodes.at(-1)
+  }
+  get options() {
+    return this.childNodes
+  }
+  get textContent() {
+    return this.nodeType === 3
+      ? this.nodeValue
+      : this.childNodes.map((n) => n.textContent).join(' ')
+  }
+  set textContent(t) {
+    this.childNodes = []
+    if (t) this.appendChild(document.createTextNode(t))
+  }
+  getContext() {
+    return {}
+  }
+  *tree() {
+    yield this
+    for (const child of this.childNodes) yield* child.tree()
+  }
+  props() {
+    return this[Object.keys(this).find((k) => k.startsWith('__reactProps'))]
+  }
+}
+global.document = new Element('document', 9)
+global.window = global
+global.HTMLIFrameElement = class {}
+global.HTMLElement = Element
+global.Node = Element
+global.addEventListener = global.removeEventListener = () => {}
+global.location = { protocol: 'file:' }
+const root = new Element('div')
+Object.assign(document, {
+  defaultView: global,
+  documentElement: new Element('html'),
+  body: new Element('body'),
+  getElementById: () => root,
+  createElement: (t) => new Element(t),
+  createElementNS: (ns, t) => Object.assign(new Element(t), { namespaceURI: ns }),
+  createTextNode: (t) => Object.assign(new Element('text', 3), { nodeValue: t }),
+})
+const messages = []
+global.webkit = { messageHandlers: { fox: { postMessage: (m) => messages.push(JSON.parse(m)) } } }
+const wait = () => new Promise((r) => setTimeout(r, 60))
+async function click(label) {
+  const el = [...root.tree()].find(
+    (n) =>
+      n.tagName === 'BUTTON' &&
+      (n.props()['aria-label'] === label || n.textContent.trim() === label),
+  )
+  if (!el || el.props().disabled) throw Error('button ' + label)
+  el.props().onClick({})
+  await wait()
+}
+async function test() {
+  require('../dist/app.js')
+  await wait()
+  assert(root.textContent.includes('Ждём Spotify'))
+  assert(messages.some((v) => v.cmd === 'ready'))
+  window.receive({
+    player: {
+      status: 'online',
+      PlaybackStatus: 'Playing',
+      CanControl: true,
+      CanPause: true,
+      PlayPause: true,
+      Metadata: { 'xesam:title': 'Testing', 'xesam:artist': ['A', 'B'], 'mpris:length': 220000000 },
+      Position: 3000000,
+      Next: true,
+      CanGoNext: true,
+    },
+  })
+  await wait()
+  assert(root.textContent.includes('Testing'))
+  await click('Пауза')
+  await click('Следующий трек')
+  await click('В избранное')
+  assert(messages.some((v) => v.cmd === 'add' && v.artist === 'A, B'))
+  for (const tab of ['Моя музыка', 'История', 'Статистика', 'Настройки', 'Главная']) {
+    await click(tab)
+    assert(root.textContent.includes(tab))
+  }
+  await click('Мини-плеер')
+  await click('Развернуть')
+  await click('На весь экран')
+  await click('Вернуться')
+  for(const key of ['toggle','Next','load','mini','large','full','normal']){
+    assert(messages.some(m=>m.cmd===key),key)
+  }
+  console.log('React · команды воспроизведения, библиотека, разделы и режимы окна прошли проверку')
+  process.exit(0)
+}
+test().catch((e) => {
+  console.error(e)
+  process.exit(1)
+})
