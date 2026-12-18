@@ -1,0 +1,8 @@
+.foxgit/
+node_modules/
+dist/
+target/
+src-tauri/gen/
+.local/
+*.bundle
+node_modules
