@@ -1,4 +1,4 @@
-mod store;mod audio;
+mod eq;mod store;mod audio;
 use serde_json::{json,Value as V};
 use std::{ffi::{CStr,CString,c_char},sync::{OnceLock,mpsc::{self,Sender}},path::{Path,PathBuf},thread,time::{Instant,Duration},process::Command,fs};
 extern "C" {
@@ -153,6 +153,8 @@ pub fn start()->PathBuf{
  let mut seek=false;
  let audio=audio::worker();
  let mut visual=false;
+ let mut eq:Option<eq::Equalizer>=None;
+ let mut check_eq=Instant::now();
  let mut ready=false;
  let mut first=true;
  let mut player=V::Null;
@@ -163,6 +165,17 @@ pub fn start()->PathBuf{
  let v=rx.recv_timeout(next.saturating_duration_since(Instant::now())).unwrap_or_else(|_|json!({"cmd":"tick"}));
  let cmd=strval(&v["cmd"]);
  if cmd=="ready"{ready=true;}else if !ready && cmd=="tick"{next=Instant::now()+Duration::from_secs(2);continue}
+ if cmd=="eq"{
+ drop(eq.take());
+ if let Some(gains)=v.get("gains"){
+ match eq::Equalizer::start(&dir,gains){Ok(filter)=>eq=Some(filter),Err(e)=>error(e)}
+ }
+ send("eq",json!(eq.is_some()));check_eq=Instant::now();continue
+ }
+ if check_eq.elapsed().as_secs()>=12{
+ check_eq=Instant::now();
+ if eq.as_mut().is_some_and(|e|!e.active()){drop(eq.take());send("eq",json!(false));error("Поток изменился. Эквалайзер отключён")}
+ }
  if cmd=="visual"{visual=flag(&v["enabled"]);let _=audio.send(visual.then(||if prefs.is_null(){json!({"fps":30,"bands":48})}else{prefs.clone()}));continue}
  if matches!(cmd,"ready"|"prefs"|"load"|"delete"|"add"){
  let result=(||->Result<(),String>{
@@ -179,7 +192,7 @@ pub fn start()->PathBuf{
  match cmd{
  "exit"|"close"|"both"=>{
  if cmd=="both"{if let Err(e)=action(&player,&json!({"cmd":"Quit"})){error(e);continue}}
- if let Ok(ref d)=db{let _=counter.update(d,&V::Null,Instant::now(),false);} window("exit");break
+ if let Ok(ref d)=db{let _=counter.update(d,&V::Null,Instant::now(),false);} drop(eq.take());window("exit");break
  },
  "hide"|"show"|"full"|"normal"|"mini"|"large"|"pin"|"unpin"=>{window(cmd);continue},
  "launch"=>{if let Err(e)=launch(){error(e)}},

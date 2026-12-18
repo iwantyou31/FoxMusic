@@ -119,3 +119,6 @@ input[type=checkbox]{width:19px;height:19px}
 .scope.mode2{height:128px}
 .scope.mode3{height:38px}
 .scope:not(:has(canvas:not([hidden]))){height:28px}
+.bands{display:grid;grid-template-columns:repeat(10,minmax(28px,1fr));overflow:auto;padding:8px 0}
+.bands label{height:196px;position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:center;font-size:12px}
+.bands input[type=range]{position:absolute;width:130px;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-90deg);margin:0}
