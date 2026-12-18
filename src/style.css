@@ -372,12 +372,12 @@ button.primary:hover:not(:disabled) {
   background: linear-gradient(120deg, #ffffff09, #ffffff04);
   border: 1px solid var(--line);
   border-radius: 19px;
-  backdrop-filter: blur(20px);
 }
 .full .deck {
   max-width: 1500px;
 }
 .compact {
+  backdrop-filter: blur(20px);
   margin: 14px 0 20px;
   padding: 11px 16px;
 }
@@ -800,4 +800,47 @@ input[type='checkbox'] {
   left: 50%;
   transform: translate(-50%, -50%) rotate(-90deg);
   margin: 0;
+}
+.listen .controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr 40px minmax(66px, 1.8fr) 40px 2fr;
+  justify-items: center;
+}
+.listen .controls .loop {
+  justify-self: end;
+}
+.controls .smart:hover:not(:disabled) {
+  color: #ffb47c;
+}
+.smart.busy {
+  animation: looking 0.6s ease-in-out infinite alternate;
+}
+@keyframes looking {
+  to {
+    opacity: 0.35;
+  }
+}
+.smart-help {
+  width: min(390px, 90vw);
+  background: #211f20;
+  color: var(--ink);
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 16px 70px #0008;
+}
+.smart-help::backdrop {
+  background: #060608a8;
+}
+.smart-help .row > svg {
+  color: var(--fire);
+}
+.smart-help p {
+  margin: 14px 0;
+  font-size: 14px;
+  color: #d3cfd2;
+}
+.smart-help .wrap {
+  justify-content: flex-end;
+  margin-top: 20px;
 }

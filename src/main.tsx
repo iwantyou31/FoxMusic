@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Landscape } from './art'
 import { I } from './icons'
 import { cmd, Data, format, names, initial } from './bridge'
+import { smoothWheel } from './scroll'
 import { Pages } from './pages'
 import { Visualizer, frame } from './visualizer'
 
@@ -141,6 +142,8 @@ function App() {
     [hidden, hide] = useState(false)
   const [toast, notify] = useState(''),
     [period, periodSet] = useState(2)
+  const [smartBusy, setSmartBusy] = useState(false)
+  const smartHelp = useRef<HTMLDialogElement>(null)
   const mini = mode === 'mini',
     full = mode === 'full',
     home = page === 0 || full
@@ -183,6 +186,19 @@ function App() {
         frame(e.frame)
         return
       }
+      if (e.smartShuffle) {
+        setSmartBusy(false)
+        if (e.smartShuffle === 'manual') {
+          smartHelp.current?.showModal()
+        } else {
+          notify(
+            e.smartShuffle === 'already'
+              ? 'Умное перемешивание уже включено в Spotify'
+              : 'Команда отправлена. Проверьте значок со звёздочками в Spotify.',
+          )
+        }
+        return
+      }
       if ('pin' in e) {
         setPinBusy(false)
         if (typeof e.pin === 'boolean') pinSet(e.pin)
@@ -212,7 +228,7 @@ function App() {
   }, [toast])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && (full || mini)) size('normal')
+      if (e.key === 'Escape' && !smartHelp.current?.open && (full || mini)) size('normal')
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -224,6 +240,10 @@ function App() {
     const id = setInterval(() => cmd('load', { period }), 30000)
     return () => clearInterval(id)
   }, [page, period, hidden, mini, full, playing])
+  const viewport = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (viewport.current && !hidden && !prefs.eco) return smoothWheel(viewport.current)
+  }, [page, mode, hidden, prefs.eco])
   const visual = (home || page === 4) && !mini && !hidden && playing && prefs.mode !== 4
   function soundSettings() {
     if (full) size('normal')
@@ -256,6 +276,19 @@ function App() {
         active={p.Shuffle}
         run={() => cmd('Shuffle')}
       />
+      {home && !mini && (
+        <Icon
+          name="stars"
+          label={smartBusy ? 'Ищу команду в Spotify…' : 'Умное перемешивание Spotify'}
+          size={19}
+          extra={smartBusy ? 'smart busy' : 'smart'}
+          disabled={!online || smartBusy}
+          run={() => {
+            setSmartBusy(true)
+            cmd('smart-shuffle')
+          }}
+        />
+      )}
       <Icon
         name="prev"
         label="Предыдущий трек"
@@ -398,7 +431,7 @@ function App() {
             </div>
           </header>
           {home ? (
-            <section className="listen">
+            <section ref={viewport} className="listen">
               <div className="deck">
                 {cover}
                 <article>
@@ -461,7 +494,7 @@ function App() {
             </section>
           ) : (
             <>
-              <section className="pages" key={page}>
+              <section ref={viewport} className="pages" key={page}>
                 <Pages {...{ page, s, pref, period, periodSet, notify }} />
               </section>
               {compact}
@@ -469,6 +502,34 @@ function App() {
           )}
         </main>
       )}
+      <dialog ref={smartHelp} className="smart-help" aria-labelledby="smart-title">
+        <div className="row">
+          <I name="stars" />
+          <h3 id="smart-title">Умное перемешивание</h3>
+        </div>
+        <p>Spotify не предоставил отдельную команду. Режим можно выбрать в самом Spotify.</p>
+        <p>
+          Включите свой плейлист и нажимайте на пересекающиеся стрелки рядом с кнопкой
+          воспроизведения до появления звёздочек. Spotify добавит рекомендации в очередь.
+        </p>
+        <div className="row wrap">
+          <button className="secondary" onClick={() => smartHelp.current?.close()}>
+            Закрыть
+          </button>
+          {online && p.Raise && (
+            <button
+              className="primary"
+              onClick={() => {
+                smartHelp.current?.close()
+                if (full) size('normal')
+                cmd('Raise')
+              }}
+            >
+              Открыть Spotify <I name="out" size={16} />
+            </button>
+          )}
+        </div>
+      </dialog>
       {toast && (
         <button className="toast" onClick={() => notify('')}>
           {toast}

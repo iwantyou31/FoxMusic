@@ -31,6 +31,12 @@ class Element {
     this.handlers[k] = v
   }
   removeEventListener() {}
+  showModal() {
+    this.open = true
+  }
+  close() {
+    this.open = false
+  }
   scrollIntoView() {
     scrolledTo = this.attributes.id
   }
@@ -128,6 +134,8 @@ async function test() {
       status: 'online',
       PlaybackStatus: 'Playing',
       CanControl: true,
+      Shuffle: false,
+      Raise: true,
       CanPause: true,
       PlayPause: true,
       Metadata: { 'xesam:title': 'Testing', 'xesam:artist': ['A', 'B'], 'mpris:length': 220000000 },
@@ -139,6 +147,22 @@ async function test() {
   await wait()
   assert(root.textContent.includes('Testing'))
   assert(messages.some((m) => m.cmd === 'visual' && m.enabled))
+  const dialog = [...root.tree()].find((n) => n.tagName === 'DIALOG')
+  await click('Умное перемешивание Spotify')
+  assert.deepEqual(messages.at(-1), { cmd: 'smart-shuffle' })
+  window.receive({ smartShuffle: 'manual' })
+  await wait()
+  assert(dialog.open)
+  await click('Открыть Spotify')
+  assert(!dialog.open)
+  assert.deepEqual(messages.at(-1), { cmd: 'Raise' })
+  await click('Умное перемешивание Spotify')
+  window.receive({ smartShuffle: 'requested' })
+  await wait()
+  assert(!dialog.open)
+  assert(!messages.some((v) => v.cmd === 'Shuffle'))
+  await click('Перемешивание')
+  assert.deepEqual(messages.at(-1), { cmd: 'Shuffle' })
   window.receive({ audio: 'Поток не найден' })
   await wait()
   assert(!root.textContent.includes('Поток не найден'))

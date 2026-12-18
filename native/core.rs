@@ -136,6 +136,32 @@ fn allowed(p: &V, key: &str) -> bool {
         _ => true,
     }
 }
+// Isolate AT-SPI from GTK and the MPRIS worker. Only invoked by an explicit click.
+fn smart_shuffle() {
+    use std::{
+        process::Stdio,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    thread::spawn(|| {
+        let result = Command::new("/usr/bin/python3")
+            .args(["-I", "-B", "-c", include_str!("smart_shuffle.py")])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let state = match result.ok().and_then(|status| status.code()) {
+            Some(21) => "requested",
+            Some(20) => "already",
+            _ => "manual",
+        };
+        BUSY.store(false, Ordering::Release);
+        send("smartShuffle", json!(state));
+    });
+}
 fn action(p: &V, v: &V) -> Result<(), String> {
     let cmd = strval(&v["cmd"]);
     let mut arg = String::new();
@@ -491,6 +517,14 @@ pub fn start() -> PathBuf {
                 }
                 "hide" | "show" | "full" | "normal" | "mini" | "large" => {
                     window(cmd);
+                    continue;
+                }
+                "smart-shuffle" => {
+                    if player["status"] == "online" {
+                        smart_shuffle();
+                    } else {
+                        send("smartShuffle", json!("manual"));
+                    }
                     continue;
                 }
                 "launch" => {
