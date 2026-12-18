@@ -137,6 +137,7 @@ function App() {
   const [page, go] = useState(0),
     [mode, modeSet] = useState('normal'),
     [pin, pinSet] = useState(false),
+    [pinBusy, setPinBusy] = useState(false),
     [hidden, hide] = useState(false)
   const [toast, notify] = useState(''),
     [period, periodSet] = useState(2)
@@ -170,8 +171,7 @@ function App() {
   function size(next: string) {
     if (full) cmd('normal')
     if (mini) {
-      cmd('unpin')
-      pinSet(false)
+      if (pin || pinBusy) cmd('unpin')
       cmd('large')
     }
     if (next !== 'normal') cmd(next)
@@ -181,6 +181,11 @@ function App() {
     window.receive = (e) => {
       if (e.frame) {
         frame(e.frame)
+        return
+      }
+      if ('pin' in e) {
+        setPinBusy(false)
+        if (typeof e.pin === 'boolean') pinSet(e.pin)
         return
       }
       if (e.error) {
@@ -211,7 +216,7 @@ function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [mode])
+  }, [mode, pin, pinBusy])
   useEffect(() => {
     if (page < 2 || page > 3 || hidden || mini || full) return
     cmd('load', { period })
@@ -219,6 +224,9 @@ function App() {
     const id = setInterval(() => cmd('load', { period }), 30000)
     return () => clearInterval(id)
   }, [page, period, hidden, mini, full, playing])
+  function selectVisualizer(mode: number) {
+    pref({ mode, lastMode: mode === 4 ? prefs.mode : mode })
+  }
   const visual = home && !mini && !hidden && playing && prefs.mode !== 4
   useEffect(() => cmd('visual', { enabled: visual }), [visual])
   const cover = (
@@ -298,11 +306,12 @@ function App() {
       {mini && (
         <Icon
           name="pin"
-          label="Поверх окон"
+          label={pinBusy ? 'Ожидание ответа окна' : pin ? 'Снять закрепление' : 'Поверх окон'}
+          disabled={pinBusy}
           active={pin}
           run={() => {
             cmd(pin ? 'unpin' : 'pin')
-            pinSet(!pin)
+            setPinBusy(true)
           }}
         />
       )}
@@ -424,7 +433,9 @@ function App() {
                       </>
                     )}
                   </div>
-                  {prefs.mode !== 4 && <Visualizer active={visual} prefs={prefs} audio={s.audio} />}
+                  {prefs.mode !== 4 && (
+                    <Visualizer active={visual} prefs={prefs} audio={s.audio} online={online} />
+                  )}
                   <Progress p={p} />
                   {controls}
                   <div className="volume row">
@@ -441,13 +452,22 @@ function App() {
                 </article>
               </div>
               <footer className="between">
-                <label className="row">
-                  <I name="wave" />
-                  <span>Визуализатор</span>
+                <div className="row scope-tools">
+                  <button
+                    className="scope-toggle"
+                    aria-pressed={prefs.mode !== 4}
+                    aria-label="Визуализатор"
+                    title={prefs.mode === 4 ? 'Включить визуализатор' : 'Выключить визуализатор'}
+                    onClick={() => selectVisualizer(prefs.mode === 4 ? (prefs.lastMode ?? 0) : 4)}
+                  >
+                    <I name="wave" />
+                    <span>Визуализатор</span>
+                    <i aria-hidden="true" />
+                  </button>
                   <select
                     aria-label="Режим визуализации"
                     value={prefs.mode}
-                    onChange={(e) => pref({ mode: +e.target.value })}
+                    onChange={(e) => selectVisualizer(+e.target.value)}
                   >
                     {modes.map((n, i) => (
                       <option key={i} value={i}>
@@ -455,7 +475,7 @@ function App() {
                       </option>
                     ))}
                   </select>
-                </label>
+                </div>
                 {!full && (
                   <button
                     onClick={() => {

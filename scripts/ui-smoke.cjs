@@ -1,4 +1,6 @@
 const assert = require('node:assert')
+let strokes = 0
+global.devicePixelRatio = 1
 class Element {
   constructor(tag, type = 1) {
     this.tagName = this.nodeName = tag.toUpperCase()
@@ -57,7 +59,21 @@ class Element {
     if (t) this.appendChild(document.createTextNode(t))
   }
   getContext() {
-    return {}
+    this.clientWidth = 320
+    this.clientHeight = 80
+    return {
+      scale() {},
+      clearRect() {},
+      createLinearGradient() {
+        return { addColorStop() {} }
+      },
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {
+        strokes++
+      },
+    }
   }
   *tree() {
     yield this
@@ -117,6 +133,22 @@ async function test() {
   })
   await wait()
   assert(root.textContent.includes('Testing'))
+  assert(messages.some((m) => m.cmd === 'visual' && m.enabled))
+  window.receive({ audio: 'Поток не найден' })
+  await wait()
+  assert(root.textContent.includes('Поток не найден'))
+  await click('Повторить')
+  assert(messages.some((m) => m.cmd === 'retry-audio'))
+  window.receive({ audio: 'active' })
+  await wait()
+  window.receive({ frame: [100, 200, 300] })
+  assert.equal(strokes, 1)
+  await click('Визуализатор')
+  assert.equal(messages.filter((m) => m.cmd === 'visual').at(-1).enabled, false)
+  window.receive({ frame: [100, 200, 300] })
+  assert.equal(strokes, 1)
+  await click('Визуализатор')
+  assert.equal(messages.filter((m) => m.cmd === 'visual').at(-1).enabled, true)
   await click('Пауза')
   await click('Следующий трек')
   await click('В избранное')
@@ -126,6 +158,22 @@ async function test() {
     assert(root.textContent.includes(tab))
   }
   await click('Мини-плеер')
+  await click('Поверх окон')
+  assert.equal(messages.at(-1).cmd, 'pin')
+  const pin = () =>
+    [...root.tree()].find(
+      (n) => n.tagName === 'BUTTON' && n.props()['aria-label']?.includes('Ожидание ответа'),
+    )
+  assert(pin().props().disabled)
+  window.receive({ pin: null })
+  await wait()
+  await click('Поверх окон')
+  window.receive({ pin: true })
+  await wait()
+  await click('Снять закрепление')
+  assert.equal(messages.at(-1).cmd, 'unpin')
+  window.receive({ pin: false })
+  await wait()
   await click('Развернуть')
   await click('На весь экран')
   await click('Вернуться')

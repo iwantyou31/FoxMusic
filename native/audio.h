@@ -1,5 +1,6 @@
 #include <pipewire/pipewire.h>
 #include <pipewire/filter.h>
+#include <stdatomic.h>
 #define FFT_N 4096
 typedef struct {
     struct pw_thread_loop *loop;
@@ -9,8 +10,14 @@ typedef struct {
     struct pw_filter *filter;
     struct spa_hook registry_listener, filter_listener;
     struct pw_proxy *link;
-    uint32_t spotify, output, input;
+    // Keep ports until their node arrives. Registry notifications can arrive
+    // before the filter is bound, or in a different order after a route change.
+    GHashTable *outputs;
+    uint32_t spotify, output, input, scope;
+    uint64_t serial;
+    char port_name[64];
     void *port;
+    atomic_flag busy;
     float ring[FFT_N];
     size_t cursor, read;
     int rate;
@@ -19,59 +26,94 @@ static void capture_process(void *data, struct spa_io_position *position) {
     Capture *a = data;
     size_t n = position->clock.duration;
     float *in = pw_filter_get_dsp_buffer(a->port, n);
-    if (!in)
+    // Never block the audio thread on FFT or UI work.
+    if (!in || atomic_flag_test_and_set_explicit(&a->busy, memory_order_acquire))
         return;
     a->rate = position->clock.rate.denom;
     for (size_t i = 0; i < n; ++i)
         a->ring[a->cursor++ % FFT_N] = in[i];
+    atomic_flag_clear_explicit(&a->busy, memory_order_release);
 }
 static const struct pw_filter_events filter_events = {.version = PW_VERSION_FILTER_EVENTS,
                                                       .process = capture_process};
-static void global_added(void *data, uint32_t id, uint32_t permissions, const char *type,
-                         uint32_t version, const struct spa_dict *props) {
-    Capture *a = data;
-    if (!props)
-        return;
-#define PROP(key) spa_dict_lookup(props, key)
-    if (!strcmp(type, PW_TYPE_INTERFACE_Node) && !a->spotify &&
-        g_strcmp0(PROP(PW_KEY_MEDIA_CLASS), "Stream/Output/Audio") == 0) {
-        const char *name = PROP(PW_KEY_NODE_NAME), *app = PROP(PW_KEY_APP_NAME),
-                   *binary = PROP(PW_KEY_APP_PROCESS_BINARY);
-        if ((name && !g_ascii_strcasecmp(name, "spotify")) ||
-            (app && !g_ascii_strcasecmp(app, "spotify")) || (binary && !strcmp(binary, "spotify")))
-            a->spotify = id;
+
+static gboolean is_spotify(const struct spa_dict *props, uint64_t serial) {
+    if (g_strcmp0(spa_dict_lookup(props, PW_KEY_MEDIA_CLASS), "Stream/Output/Audio"))
+        return FALSE;
+    const char *number = spa_dict_lookup(props, PW_KEY_OBJECT_SERIAL);
+    if (serial)
+        return number && g_ascii_strtoull(number, NULL, 10) == serial;
+    const char *keys[] = {PW_KEY_NODE_NAME, PW_KEY_APP_NAME, PW_KEY_APP_PROCESS_BINARY};
+    for (size_t i = 0; i < G_N_ELEMENTS(keys); i++) {
+        const char *value = spa_dict_lookup(props, keys[i]);
+        if (value && !g_ascii_strcasecmp(value, "spotify"))
+            return TRUE;
     }
-    if (strcmp(type, PW_TYPE_INTERFACE_Port) || !PROP(PW_KEY_NODE_ID))
+    return FALSE;
+}
+static void link_scope(Capture *a) {
+    if (a->link || !a->spotify)
         return;
-    uint32_t node = atoi(PROP(PW_KEY_NODE_ID));
-    if (a->spotify && node == a->spotify && !a->output &&
-        g_strcmp0(PROP(PW_KEY_PORT_DIRECTION), "out") == 0)
-        a->output = id;
-    if (node == pw_filter_get_node_id(a->filter) &&
-        g_strcmp0(PROP(PW_KEY_PORT_NAME), "fox_scope") == 0)
-        a->input = id;
-#undef PROP
-    if (!a->input || !a->output || a->link)
+    if (!a->output) {
+        GHashTableIter iter;
+        gpointer key, value;
+        g_hash_table_iter_init(&iter, a->outputs);
+        while (g_hash_table_iter_next(&iter, &key, &value)) {
+            if (GPOINTER_TO_UINT(value) == a->spotify) {
+                a->output = GPOINTER_TO_UINT(key);
+                break;
+            }
+        }
+    }
+    if (!a->input || !a->scope || !a->output)
         return;
     struct pw_properties *p =
         pw_properties_new(PW_KEY_LINK_PASSIVE, "true", PW_KEY_OBJECT_LINGER, "false", NULL);
     pw_properties_setf(p, PW_KEY_LINK_OUTPUT_PORT, "%u", a->output);
     pw_properties_setf(p, PW_KEY_LINK_OUTPUT_NODE, "%u", a->spotify);
     pw_properties_setf(p, PW_KEY_LINK_INPUT_PORT, "%u", a->input);
-    pw_properties_setf(p, PW_KEY_LINK_INPUT_NODE, "%u", pw_filter_get_node_id(a->filter));
+    pw_properties_setf(p, PW_KEY_LINK_INPUT_NODE, "%u", a->scope);
     a->link = pw_core_create_object(a->core, "link-factory", PW_TYPE_INTERFACE_Link,
                                     PW_VERSION_LINK, &p->dict, 0);
     pw_properties_free(p);
 }
+static void global_added(void *data, uint32_t id, uint32_t permissions, const char *type,
+                         uint32_t version, const struct spa_dict *props) {
+    Capture *a = data;
+    if (!props)
+        return;
+    if (!strcmp(type, PW_TYPE_INTERFACE_Node) && !a->spotify && is_spotify(props, a->serial)) {
+        a->spotify = id;
+        link_scope(a);
+        return;
+    }
+    if (strcmp(type, PW_TYPE_INTERFACE_Port))
+        return;
+    const char *owner = spa_dict_lookup(props, PW_KEY_NODE_ID);
+    if (!owner)
+        return;
+    uint32_t node = atoi(owner);
+    if (g_strcmp0(spa_dict_lookup(props, PW_KEY_PORT_DIRECTION), "out") == 0) {
+        g_hash_table_insert(a->outputs, GUINT_TO_POINTER(id), GUINT_TO_POINTER(node));
+    } else if (g_strcmp0(spa_dict_lookup(props, PW_KEY_PORT_NAME), a->port_name) == 0) {
+        a->input = id;
+        a->scope = node;
+    }
+    link_scope(a);
+}
 static void global_removed(void *data, uint32_t id) {
     Capture *a = data;
-    if (id == a->spotify || id == a->output) {
+    g_hash_table_remove(a->outputs, GUINT_TO_POINTER(id));
+    if (id == a->spotify || id == a->output || id == a->input) {
         if (a->link)
             pw_proxy_destroy(a->link);
         a->link = NULL;
         a->output = 0;
         if (id == a->spotify)
             a->spotify = 0;
+        if (id == a->input)
+            a->input = 0;
+        link_scope(a);
     }
 }
 static const struct pw_registry_events registry_events = {
@@ -93,15 +135,20 @@ void capture_close(Capture *a) {
         pw_context_destroy(a->ctx);
     if (a->loop)
         pw_thread_loop_destroy(a->loop);
+    g_hash_table_unref(a->outputs);
     free(a);
 }
-Capture *capture_start(void) {
+Capture *capture_start(uint64_t serial) {
     static gboolean initialized = FALSE;
     if (!initialized) {
         pw_init(NULL, NULL);
         initialized = TRUE;
     }
     Capture *a = calloc(1, sizeof(Capture));
+    a->outputs = g_hash_table_new(g_direct_hash, g_direct_equal);
+    a->serial = serial;
+    atomic_flag_clear(&a->busy);
+    g_snprintf(a->port_name, sizeof(a->port_name), "fox_scope_%d", getpid());
     a->loop = pw_thread_loop_new("fox-scope", NULL);
     if (!a->loop)
         goto fail;
@@ -121,9 +168,9 @@ Capture *capture_start(void) {
     pw_filter_add_listener(a->filter, &a->filter_listener, &filter_events, a);
     a->port = pw_filter_add_port(a->filter, PW_DIRECTION_INPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 1,
                                  pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio",
-                                                   PW_KEY_PORT_NAME, "fox_scope", NULL),
+                                                   PW_KEY_PORT_NAME, a->port_name, NULL),
                                  NULL, 0);
-    if (!a->port || pw_filter_connect(a->filter, PW_FILTER_FLAG_NONE, NULL, 0) < 0)
+    if (!a->port || pw_filter_connect(a->filter, PW_FILTER_FLAG_RT_PROCESS, NULL, 0) < 0)
         goto fail;
     a->registry = pw_core_get_registry(a->core, PW_VERSION_REGISTRY, 0);
     if (!a->registry)
@@ -136,16 +183,25 @@ fail:
     capture_close(a);
     return NULL;
 }
+int capture_status(Capture *a) {
+    if (!a)
+        return 0;
+    pw_thread_loop_lock(a->loop);
+    int status = !a->spotify ? 1 : !a->output ? 2 : !a->input ? 3 : !a->link ? 4 : 5;
+    pw_thread_loop_unlock(a->loop);
+    return status;
+}
 int capture_read(Capture *a, float *buf) {
     int rate = 0;
-    pw_thread_loop_lock(a->loop);
+    if (atomic_flag_test_and_set_explicit(&a->busy, memory_order_acquire))
+        return 0;
     if (a->cursor != a->read) {
         a->read = a->cursor;
         for (size_t i = 0; i < FFT_N; ++i)
             buf[i] = a->ring[(a->cursor + i) % FFT_N];
         rate = a->rate;
     }
-    pw_thread_loop_unlock(a->loop);
+    atomic_flag_clear_explicit(&a->busy, memory_order_release);
     return rate;
 }
 void spectrum(const float *pcm, int rate, int bands, float *result) {

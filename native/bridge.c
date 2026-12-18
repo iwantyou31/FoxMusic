@@ -161,6 +161,7 @@ char *sample_dict(void) {
 }
 static GtkWindow *window;
 #include "tray.h"
+#include "pin.h"
 static void (*evaluate)(const char *);
 static void (*finish)(void);
 static gboolean deliver(gpointer data) {
@@ -183,9 +184,9 @@ static gboolean deliver(gpointer data) {
     } else if (!strcmp(script, "large"))
         gtk_window_resize(window, 1180, 780);
     else if (!strcmp(script, "pin"))
-        gtk_window_set_keep_above(window, TRUE);
+        x11_pin(TRUE);
     else if (!strcmp(script, "unpin"))
-        gtk_window_set_keep_above(window, FALSE);
+        x11_pin(FALSE);
     else
         evaluate(script);
     return G_SOURCE_REMOVE;
@@ -205,6 +206,7 @@ static gboolean request_exit(gpointer unused) {
 }
 void setup_window(GtkWindow *w, void (*eval)(const char *), void (*quit)(void), const char *icon) {
     window = w;
+    g_atomic_int_set(&wayland, GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(w))));
     evaluate = eval;
     finish = quit;
     gtk_window_set_icon_from_file(w, icon, NULL);

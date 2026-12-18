@@ -288,6 +288,10 @@ export function Pages({
       </div>
       <div className="panel stack">
         <h3>Визуализатор</h3>
+        <p>
+          Во время воспроизведения над полосой перемотки на главной появляется спектр или волна.
+          Источник звука — Spotify на этом компьютере.
+        </p>
         <label className="between">
           Режим
           <select value={prefs.mode} onChange={(e) => pref({ mode: +e.target.value })}>

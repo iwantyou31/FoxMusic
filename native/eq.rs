@@ -34,7 +34,7 @@ context.modules = [
 "#
     )
 }
-fn list(kind: &str) -> Result<Vec<V>> {
+pub(super) fn list(kind: &str) -> Result<Vec<V>> {
     let out = Command::new("pactl")
         .args(["-f", "json", "list", kind])
         .output()
@@ -44,7 +44,7 @@ fn list(kind: &str) -> Result<Vec<V>> {
     }
     serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
 }
-fn spotify(v: &V) -> bool {
+pub(super) fn spotify(v: &V) -> bool {
     let props = &v["properties"];
     strval(&props["application.process.binary"]) == "spotify"
         || strval(&props["application.name"]).eq_ignore_ascii_case("spotify")

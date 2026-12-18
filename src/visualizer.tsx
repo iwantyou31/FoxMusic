@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { Data } from './bridge'
+import { Data, cmd, modes } from './bridge'
 let draw: ((a: number[]) => void) | undefined
 export function frame(a: number[]) {
   draw?.(a)
@@ -8,17 +8,19 @@ export function Visualizer({
   active,
   prefs,
   audio,
+  online,
 }: {
   active: boolean
   prefs: Data
-  audio: boolean
+  audio?: string
+  online: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current!,
       ctx = canvas.getContext('2d')!
     let last: number[] = []
-    if (!active) return
+    if (!active || audio !== 'active') return
     draw = (data) => {
       const scale = Math.min(2, window.devicePixelRatio)
       const w = canvas.clientWidth,
@@ -71,11 +73,26 @@ export function Visualizer({
     return () => {
       draw = undefined
     }
-  }, [active, prefs])
+  }, [active, prefs, audio])
+  const live = active && audio === 'active'
+  const pending = !audio || audio === 'idle' || audio === 'connecting'
+  const message = !online
+    ? 'Нужен запущенный Spotify'
+    : !active
+      ? 'Включите трек на этом компьютере'
+      : pending
+        ? 'Подключение к звуку Spotify…'
+        : audio
   return (
-    <div className={'scope mode' + prefs.mode}>
-      {active && !audio && <small>Ожидание потока Spotify в PipeWire</small>}
-      <canvas hidden={!active || !audio} ref={ref} />
+    <div className={'scope mode' + prefs.mode + (live ? ' live' : '')}>
+      <div className="scope-status" role="status">
+        <b>{modes[prefs.mode]}</b>
+        {live ? <span>Spotify · PipeWire</span> : <span>{message}</span>}
+        {active && !live && !pending && (
+          <button onClick={() => cmd('retry-audio')}>Повторить</button>
+        )}
+      </div>
+      <canvas hidden={!live} ref={ref} aria-label={modes[prefs.mode] + ' · Spotify'} />
     </div>
   )
 }

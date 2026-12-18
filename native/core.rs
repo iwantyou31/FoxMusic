@@ -19,6 +19,7 @@ extern "C" {
     fn snapshot() -> *mut c_char;
     fn control(action: *const c_char, text: *const c_char, value: f64) -> *mut c_char;
     fn forget_interface();
+    fn request_pin(desired: i32) -> i32;
     fn g_free(p: *mut c_char);
 }
 unsafe fn take(ptr: *mut c_char) -> String {
@@ -366,8 +367,12 @@ pub fn start() -> PathBuf {
                     error("Поток изменился. Эквалайзер отключён")
                 }
             }
-            if cmd == "visual" {
-                visual = flag(&v["enabled"]);
+            if matches!(cmd, "visual" | "retry-audio") {
+                if cmd == "retry-audio" {
+                    let _ = audio.send(None);
+                } else {
+                    visual = flag(&v["enabled"]);
+                }
                 let _ = audio.send((visual && !hidden).then(|| {
                     if prefs.is_null() {
                         json!({"fps":30,"bands":48})
@@ -441,7 +446,32 @@ pub fn start() -> PathBuf {
                     window("exit");
                     break;
                 }
-                "hide" | "show" | "full" | "normal" | "mini" | "large" | "pin" | "unpin" => {
+                "pin" | "unpin" | "pinned" | "unpinned" | "pin-failed" => {
+                    let desired = matches!(cmd, "pin" | "pinned");
+                    let actual = match cmd {
+                        "pinned" => 1,
+                        "unpinned" => 0,
+                        "pin-failed" => -1,
+                        _ => unsafe { request_pin(desired as i32) },
+                    };
+                    if actual == 2 {
+                        window(cmd);
+                        continue;
+                    }
+                    send(
+                        "pin",
+                        if actual < 0 {
+                            V::Null
+                        } else {
+                            json!(actual == 1)
+                        },
+                    );
+                    if actual != desired as i32 {
+                        error("KWin не подтвердил закрепление. Откройте Alt+F3 → Дополнительно → Поверх других окон.");
+                    }
+                    continue;
+                }
+                "hide" | "show" | "full" | "normal" | "mini" | "large" => {
                     window(cmd);
                     continue;
                 }
