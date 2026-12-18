@@ -5,6 +5,7 @@ import { I } from './icons'
 import { cmd, Data, format, names, initial } from './bridge'
 import { smoothWheel } from './scroll'
 import { Pages } from './pages'
+import { MiniPlayer } from './mini'
 import { Visualizer, frame } from './visualizer'
 
 function Icon({
@@ -175,9 +176,15 @@ function App() {
     if (full) cmd('normal')
     if (mini) {
       if (pin || pinBusy) cmd('unpin')
+      pinSet(false)
+      setPinBusy(false)
       cmd('large')
     }
     if (next !== 'normal') cmd(next)
+    if (next === 'mini' && prefs.miniPinned !== false) {
+      setPinBusy(true)
+      cmd('pin')
+    }
     modeSet(next)
   }
   useEffect(() => {
@@ -209,6 +216,7 @@ function App() {
         return
       }
       if (e.player) e.player.stamp = performance.now()
+      if (e.prefs) e.prefs = { ...initial, ...e.prefs }
       if (e.hidden !== undefined) hide(e.hidden)
       update((v) => ({ ...v, ...e }))
     }
@@ -269,13 +277,13 @@ function App() {
   )
   const controls = (
     <div className="controls row">
-      <Icon
+      {!mini && <Icon
         name="shuffle"
         label="Перемешивание"
         disabled={!p.CanControl || p.Shuffle == null}
         active={p.Shuffle}
         run={() => cmd('Shuffle')}
-      />
+      />}
       {home && !mini && (
         <Icon
           name="stars"
@@ -314,7 +322,7 @@ function App() {
         disabled={!p.CanControl || !p.Next || !p.CanGoNext}
         run={() => cmd('Next')}
       />
-      <div className="loop">
+      {!mini && <div className="loop">
         <Icon
           name="repeat"
           label={
@@ -329,7 +337,7 @@ function App() {
           run={() => cmd('LoopStatus')}
         />
         {p.LoopStatus === 'Track' && <small>1</small>}
-      </div>
+      </div>}
     </div>
   )
   const compact = (
@@ -340,20 +348,8 @@ function App() {
         <span>{artist || status}</span>
       </div>
       {controls}
-      {mini && (
-        <Icon
-          name="pin"
-          label={pinBusy ? 'Ожидание ответа окна' : pin ? 'Снять закрепление' : 'Поверх окон'}
-          disabled={pinBusy}
-          active={pin}
-          run={() => {
-            cmd(pin ? 'unpin' : 'pin')
-            setPinBusy(true)
-          }}
-        />
-      )}
       <Icon
-        name={mini ? 'full' : 'out'}
+        name="out"
         label="Развернуть"
         run={() => {
           size('normal')
@@ -409,10 +405,35 @@ function App() {
         </aside>
       )}
       {mini ? (
-        <div className="micro">
-          {compact}
-          <Progress p={p} />
-        </div>
+        <MiniPlayer
+          title={title || 'FoxMusic'}
+          artist={artist || status}
+          cover={cover}
+          controls={controls}
+          progress={<Progress p={p} />}
+          transparency={prefs.miniTransparency}
+          setTransparency={(miniTransparency) => pref({ miniTransparency })}
+          actions={
+            <>
+              <Icon
+                name="pin"
+                label={pinBusy ? 'Ожидание ответа окна' : pin ? 'Снять закрепление' : 'Поверх окон'}
+                disabled={pinBusy}
+                active={pin}
+                size={17}
+                run={() => {
+                  cmd(pin ? 'unpin' : 'pin')
+                  setPinBusy(true)
+                }}
+              />
+              {p.Stop && (
+                <Icon name="stop" label="Стоп" size={16} disabled={!p.CanControl}
+                  run={() => cmd('Stop')} />
+              )}
+              <Icon name="full" size={16} label="Развернуть" run={() => size('normal')} />
+            </>
+          }
+        />
       ) : (
         <main>
           {home && visual && s.audio === 'active' && <Visualizer prefs={prefs} />}

@@ -46,6 +46,11 @@ fn num(v: &V) -> i64 {
 static TX: OnceLock<Sender<V>> = OnceLock::new();
 pub fn dispatch(msg: &str) {
     let v = serde_json::from_str(msg).unwrap_or_else(|_| json!({"cmd":msg}));
+    // Wayland must receive the move request while the pointer grab is still live.
+    if v["cmd"] == "mini-drag" {
+        window("mini-drag");
+        return;
+    }
     if let Some(tx) = TX.get() {
         let _ = tx.send(v);
     }
@@ -176,7 +181,7 @@ fn action(p: &V, v: &V) -> Result<(), String> {
                 "Play"
             }
         }
-        "Next" | "Previous" | "Raise" | "Quit" => cmd,
+        "Next" | "Previous" | "Stop" | "Raise" | "Quit" => cmd,
         "position" => {
             n = n.clamp(0., num(&p["Metadata"]["mpris:length"]).max(0) as f64);
             arg = strval(&p["Metadata"]["mpris:trackid"]).to_owned();
@@ -511,7 +516,7 @@ pub fn start() -> PathBuf {
                         },
                     );
                     if actual != desired as i32 {
-                        error("KWin не подтвердил закрепление. Откройте Alt+F3 → Дополнительно → Поверх других окон.");
+                        error("KWin не подтвердил режим. Проверьте «Поверх других окон» в Alt+F3.");
                     }
                     continue;
                 }

@@ -22,6 +22,8 @@ export const initial = {
   smooth: 65,
   fps: 30,
   eco: false,
+  miniTransparency: 20,
+  miniPinned: true,
   tray: true,
   auto: false,
   presets: {},

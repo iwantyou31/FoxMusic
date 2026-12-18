@@ -31,6 +31,10 @@ class Element {
     this.handlers[k] = v
   }
   removeEventListener() {}
+  get children() { return this.childNodes }
+  getBoundingClientRect() { return { left: 30, width: 185, top: 200, bottom: 240 } }
+  matches() { return false }
+  showPopover() { this.open = true }
   showModal() {
     this.open = true
   }
@@ -138,6 +142,7 @@ async function test() {
       Raise: true,
       CanPause: true,
       PlayPause: true,
+      Stop: true,
       Metadata: { 'xesam:title': 'Testing', 'xesam:artist': ['A', 'B'], 'mpris:length': 220000000 },
       Position: 3000000,
       Next: true,
@@ -170,6 +175,16 @@ async function test() {
   assert(![...root.tree()].some((n) => n.tagName === 'FOOTER'))
   await click('Настройки визуализатора')
   assert.equal(scrolledTo, 'visual-settings')
+  const find = (label) => [...root.tree()].find(n => n.props()?.['aria-label'] === label)
+  await click('Режим визуализации')
+  assert.equal([...root.tree()].filter(n => n.props()?.role === 'option').length, 5)
+  const key = (key) => find('Режим визуализации').props().onKeyDown({ key, preventDefault() {} })
+  key('ArrowDown')
+  await wait()
+  key('Enter')
+  await wait()
+  assert.equal(messages.filter(m => m.cmd === 'prefs').at(-1).prefs.mode, 1)
+  assert.equal(find('Режим визуализации').props()['aria-expanded'], false)
   assert(root.textContent.includes('Поток не найден'))
   assert(root.textContent.includes('Эквалайзер'))
   await click('Повторить')
@@ -209,8 +224,34 @@ async function test() {
     assert(root.textContent.includes(tab))
   }
   await click('Мини-плеер')
-  await click('Поверх окон')
-  assert.equal(messages.at(-1).cmd, 'pin')
+  assert.deepEqual(messages.filter(m => ['pin', 'mini'].includes(m.cmd)).map(m => m.cmd), ['mini', 'pin'])
+  assert(!find('Перемешивание'))
+  await click('Стоп')
+  assert.equal(messages.at(-1).cmd, 'Stop')
+  const mini = find('Мини-плеер').props()
+  assert.equal(mini.className, 'micro')
+  mini.onPointerEnter({ buttons: 0 })
+  await wait()
+  assert.equal(find('Мини-плеер').props().className, 'micro hovered')
+  const mouse = { button: 0, buttons: 1, clientX: 10, clientY: 10, target: { closest: () => null } }
+  mini.onPointerDownCapture(mouse)
+  mini.onPointerMoveCapture({ ...mouse, clientX: 12 })
+  assert.equal(messages.at(-1).cmd, 'Stop')
+  mini.onPointerMoveCapture({ ...mouse, clientX: 22 })
+  assert.equal(messages.at(-1).cmd, 'mini-drag')
+  let blocked = false
+  mini.onClickCapture({ detail: 1, preventDefault() {}, stopPropagation() { blocked = true } })
+  assert(blocked)
+  await click('Прозрачность')
+  find('Прозрачность мини-плеера').props().onChange({ target: { value: '65' } })
+  await wait()
+  assert.equal(messages.at(-1).prefs.miniTransparency, 65)
+  const art = [...root.tree()].find(n => n.props()?.className === 'micro-art')
+  assert.equal(art.props().style.opacity, 0.35)
+  mini.onPointerLeave({ buttons: 0 })
+  await wait()
+  assert.equal(find('Мини-плеер').props().className, 'micro')
+  assert(!find('Прозрачность мини-плеера'))
   const pin = () =>
     [...root.tree()].find(
       (n) => n.tagName === 'BUTTON' && n.props()['aria-label']?.includes('Ожидание ответа'),

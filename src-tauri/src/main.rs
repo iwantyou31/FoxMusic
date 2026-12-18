@@ -38,6 +38,7 @@ fn main() {
         .setup(|app| {
             let win = app.get_webview_window("main").unwrap();
             let native = win.gtk_window()?;
+            gtk::prelude::WidgetExt::set_size_request(&native, 360, 136);
             let icon = CString::new(engine::start().as_os_str().as_encoded_bytes())?;
             MAIN.set(win).ok();
             unsafe { setup_window(native.as_ptr().cast(), evaluate, finish, icon.as_ptr()) }

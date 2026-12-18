@@ -3,6 +3,8 @@ import { Data, cmd, format, modes } from './bridge'
 import { I } from './icons'
 import { AudioSource } from './visualizer'
 import { Equalizer } from './eq'
+import { Transparency } from './mini'
+import { Choice } from './choice'
 function duration(ms = 0) {
   const minutes = Math.floor(ms / 60000)
   return minutes < 1
@@ -53,21 +55,16 @@ export function Pages({
           <div className="panel stack">
             <h3>Сохранить в подборку</h3>
             <div className="row wrap">
-              <input
+              <Choice
+                label="Подборка"
+                editable
                 value={group}
-                aria-label="Подборка"
-                placeholder="Название подборки"
-                onChange={(e) => {
-                  select(e.target.value)
+                options={groups}
+                change={(name) => {
+                  select(name)
                   show(false)
                 }}
-                list="groups"
               />
-              <datalist id="groups">
-                {groups.map((g) => (
-                  <option key={g}>{g}</option>
-                ))}
-              </datalist>
               <label className="file">
                 Импорт TXT
                 <input
@@ -287,6 +284,17 @@ export function Pages({
         ))}
         <p>В режиме экономии ограничивается частота визуализации и отключаются переходы.</p>
       </div>
+      <div className="panel stack">
+        <h3>Мини-плеер</h3>
+        <label className="between">
+          Закреплять поверх окон при открытии
+          <input type="checkbox" checked={prefs.miniPinned !== false}
+            onChange={(e) => pref({ miniPinned: e.target.checked })} />
+        </label>
+        <Transparency value={prefs.miniTransparency}
+          change={(miniTransparency) => pref({ miniTransparency })} />
+        <p>Потяните за обложку, чтобы переместить окно. Наведите курсор для управления музыкой.</p>
+      </div>
       <div className="panel stack" id="visual-settings">
         <h3 className="between">
           Визуализатор
@@ -317,24 +325,14 @@ export function Pages({
             selected={s.audioSelected}
           />
         )}
-        <label className="between">
+        <div className="between">
           Режим
-          <select
-            value={prefs.mode}
-            onChange={(e) =>
-              pref({
-                mode: +e.target.value,
-                lastMode: +e.target.value === 4 ? prefs.mode : +e.target.value,
-              })
-            }
-          >
-            {modes.map((n, i) => (
-              <option key={i} value={i}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
+          <Choice label="Режим визуализации" options={modes} value={modes[prefs.mode]}
+            change={(value) => {
+              const mode = modes.indexOf(value)
+              pref({ mode, lastMode: mode === 4 ? prefs.mode : mode })
+            }} />
+        </div>
         {(
           [
             ['sensitivity', 'Чувствительность, %', 10, 240],

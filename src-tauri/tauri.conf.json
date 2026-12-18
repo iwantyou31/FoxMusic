@@ -1,6 +1,6 @@
 {
   "productName": "FoxMusic",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "identifier": "io.foxmusic.FoxMusic",
   "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
   "app": {
@@ -10,8 +10,7 @@
         "title": "FoxMusic",
         "width": 1180,
         "height": 780,
-        "minWidth": 360,
-        "minHeight": 136,
+        "transparent": true,
         "decorations": true
       }
     ],

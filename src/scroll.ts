@@ -33,7 +33,7 @@ export function smoothWheel(view: HTMLElement) {
       !e.cancelable || e.defaultPrevented || !dy || e.deltaX || e.ctrlKey || e.metaKey ||
       e.altKey || e.shiftKey || reduced?.matches ||
       (mode === 0 && now < gestureUntil) ||
-      (e.target as Element)?.closest('select, textarea, input[type="range"], input[type="number"]')
+      (e.target as Element)?.closest('.choice-list, textarea, input[type="range"], input[type="number"]')
     ) return stop()
 
     const height = view.clientHeight

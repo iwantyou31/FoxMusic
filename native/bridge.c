@@ -89,7 +89,7 @@ char *snapshot(void) {
     GVariantDict d;
     g_variant_dict_init(&d, dict);
     g_variant_dict_insert(&d, "status", "s", "online");
-    const char *methods[] = {"PlayPause",   "Play", "Pause",   "Next", "Previous",
+    const char *methods[] = {"PlayPause",   "Play", "Pause", "Stop", "Next", "Previous",
                              "SetPosition", "Seek", "OpenUri", NULL};
     for (int k = 0; methods[k]; ++k)
         g_variant_dict_insert(&d, methods[k], "b", method(i, methods[k]));
@@ -165,6 +165,7 @@ char *sample_dict(void) {
 static GtkWindow *window;
 #include "tray.h"
 #include "pin.h"
+#include "mini.h"
 // Secondary launches request the existing window, including when hidden in the tray.
 void present_existing(void) {
     g_autoptr(GDBusConnection) conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
@@ -194,11 +195,12 @@ static gboolean deliver(gpointer data) {
         gtk_window_fullscreen(window);
     else if (!strcmp(script, "normal"))
         gtk_window_unfullscreen(window);
-    else if (!strcmp(script, "mini")) {
-        gtk_window_unmaximize(window);
-        gtk_window_resize(window, 420, 150);
-    } else if (!strcmp(script, "large"))
-        gtk_window_resize(window, 1180, 780);
+    else if (!strcmp(script, "mini"))
+        set_mini(TRUE);
+    else if (!strcmp(script, "large"))
+        set_mini(FALSE);
+    else if (!strcmp(script, "mini-drag"))
+        move_mini();
     else if (!strcmp(script, "pin"))
         x11_pin(TRUE);
     else if (!strcmp(script, "unpin"))
@@ -222,6 +224,7 @@ static gboolean request_exit(gpointer unused) {
 }
 void setup_window(GtkWindow *w, void (*eval)(const char *), void (*quit)(void), const char *icon) {
     window = w;
+    setup_mini(w);
     g_atomic_int_set(&wayland, GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(w))));
     evaluate = eval;
     finish = quit;

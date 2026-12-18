@@ -13,6 +13,10 @@ const paths: Record<string, string> = {
   heart: 'M12 21 4 13C-3 5 7 0 12 7 17 0 27 5 20 13Z',
   play: 'M6 3 21 12 6 21Z',
   pause: 'M6 4H10V20H6ZM15 4H19V20H15Z',
+  stop: 'M6 5H18Q19 5 19 6V18Q19 19 18 19H6Q5 19 5 18V6Q5 5 6 5Z',
+  opacity: 'M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0C19 10 14 6 12 2ZM9 15a3 3 0 0 0 3 3',
+  chevron: 'M6 9L12 15L18 9',
+  check: 'M4 13L9 18L20 6',
   prev: 'M5 5H7V19H5ZM19 5 8 12 19 19Z',
   next: 'M19 5H17V19H19ZM5 5 16 12 5 19Z',
   stars: 'M10 3Q10.5 12 19 13Q10.5 14 10 23Q9.5 14 1 13Q9.5 12 10 3ZM19 1V8M15.5 4.5H22.5',
@@ -45,7 +49,7 @@ export function I({
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill={fill || ['play', 'pause', 'next', 'prev'].includes(name) ? 'currentColor' : 'none'}
+      fill={fill || ['play', 'pause', 'next', 'prev', 'stop'].includes(name) ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth={['play', 'pause', 'next', 'prev'].includes(name) ? 1 : 1.75}
       strokeLinecap="round"
