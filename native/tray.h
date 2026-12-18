@@ -11,8 +11,8 @@ static gboolean state_changed(GtkWidget *w, GdkEventWindowState *event, gpointer
 }
 static void mapped(GtkWidget *w, gpointer data) { fox_dispatch(data); }
 static void setup_tray(const char *icon) {
-    indicator =
-        app_indicator_new("io.foxmusic.desktop", icon, APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
+    indicator = g_object_new(app_indicator_get_type(), "id", "io.foxmusic.desktop",
+                             "category", "ApplicationStatus", "icon-name", icon, NULL);
     GtkWidget *menu = gtk_menu_new();
     const char *labels[] = {"Открыть FoxMusic", "Предыдущий трек",  "Воспроизведение / пауза",
                             "Следующий трек",   "Закрыть FoxMusic", "Завершить оба клиента"};
