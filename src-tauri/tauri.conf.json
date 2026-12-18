@@ -1,6 +1,6 @@
 {
   "productName": "FoxMusic",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "identifier": "io.foxmusic.FoxMusic",
   "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
   "app": {

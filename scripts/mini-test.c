@@ -2,7 +2,15 @@
 #include "../native/bridge.c"
 void fox_dispatch(const char *msg) {}
 static WebKitWebView *web;
-static int stage;
+static int stage = -1;
+static WindowReply origin;
+static void check_position(double x, double y) {
+    WindowReply frame;
+    g_assert_cmpint(kwin_window("", &frame), >=, 0);
+    g_print("KWin (%.1f, %.1f) expected (%.1f, %.1f)\n", frame.x, frame.y, x, y);
+    g_assert_cmpfloat_with_epsilon(frame.x, x, 1);
+    g_assert_cmpfloat_with_epsilon(frame.y, y, 1);
+}
 static void check_js(GObject *obj, GAsyncResult *res, gpointer data) {
     g_autoptr(GError) err = NULL;
     g_autoptr(JSCValue) result = webkit_web_view_evaluate_javascript_finish(web, res, &err);
@@ -17,9 +25,16 @@ static gboolean step(gpointer data) {
     int w, h;
     gtk_window_get_size(window, &w, &h);
     switch (stage) {
-    case 0:
+    case -1:
         if (webkit_web_view_is_loading(web)) break;
+        g_assert_true(kwin_move_to(91, 63, FALSE));
+        stage++;
+        break;
+    case 0:
+        check_position(91, 63);
         g_print("Initial %dx%d\n", w, h);
+        g_assert_cmpint(kwin_window("", &origin), >=, 0);
+        mini_position(TRUE);
         stage++;
         run("document.querySelector('[aria-label=\"Мини-плеер\"]').click(); true");
         set_mini(TRUE);
@@ -28,17 +43,21 @@ static gboolean step(gpointer data) {
         g_print("Mini %dx%d · decorated %d\n", w, h, gtk_window_get_decorated(window));
         g_assert(!gtk_window_get_decorated(window) && w == MINI_SIDE && h == MINI_SIDE);
         g_assert_cmpint(request_pin(TRUE), ==, 1);
+        g_assert_true(kwin_move_to(1010, 570, FALSE));
         stage++;
         run("const micro = document.querySelector('.micro');"
             "const overlay = document.querySelector('.micro-overlay');"
             "const hidden = getComputedStyle(overlay).opacity === '0';"
             "micro.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));"
             "hidden && innerWidth === 248 && innerHeight === 248 && "
+            "getComputedStyle(micro).clipPath.includes('14px') && "
             "getComputedStyle(document.documentElement).backgroundColor === 'rgba(0, 0, 0, 0)' "
             "&& getComputedStyle(document.querySelector('.micro-art')).opacity === '0.8'");
         break;
     case 4:
+        check_position(1010, 570);
         g_assert_cmpint(request_pin(FALSE), ==, 0);
+        mini_position(FALSE);
         stage++;
         run("const shown = getComputedStyle(overlay).opacity === '1';"
             "document.querySelector('[aria-label=\"Развернуть\"]').click(); shown");
@@ -47,6 +66,7 @@ static gboolean step(gpointer data) {
     case 6:
         g_print("Restored %dx%d · decorated %d\n", w, h, gtk_window_get_decorated(window));
         g_assert(gtk_window_get_decorated(window) && w == 850 && h == 640);
+        check_position(origin.x, origin.y);
         stage++;
         run("document.querySelector('[aria-label=\"Настройки визуализатора\"]').click(); true");
         break;
@@ -70,17 +90,26 @@ static gboolean step(gpointer data) {
         break;
     case 15:
         g_assert_true(gtk_window_is_maximized(window));
+        g_assert_cmpint(kwin_window("", &origin), >=, 0);
+        mini_position(TRUE);
         set_mini(TRUE);
         stage++;
         break;
     case 16:
         g_print("From maximized %dx%d\n", w, h);
         g_assert(!gtk_window_is_maximized(window) && w == MINI_SIDE && h == MINI_SIDE);
-        set_mini(FALSE);
+        g_assert_true(kwin_move_to(700, 500, FALSE));
         stage++;
         break;
     case 17:
+        check_position(700, 500);
+        mini_position(FALSE);
+        set_mini(FALSE);
+        stage++;
+        break;
+    case 18:
         g_assert_true(gtk_window_is_maximized(window));
+        check_position(origin.x, origin.y);
         g_print("WebKitGTK · OK\n");
         gtk_main_quit();
         return G_SOURCE_REMOVE;

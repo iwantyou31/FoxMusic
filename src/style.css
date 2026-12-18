@@ -416,6 +416,8 @@ button.primary:hover:not(:disabled) {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  /* Clip the artwork and the glass together, including composited layers. */
+  clip-path: inset(0 round 14px);
   cursor: grab;
 }
 .micro:active { cursor: grabbing; }

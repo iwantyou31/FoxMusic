@@ -21,6 +21,7 @@ extern "C" {
     fn control(action: *const c_char, text: *const c_char, value: f64) -> *mut c_char;
     fn forget_interface();
     fn request_pin(desired: i32) -> i32;
+    fn mini_position(entering: i32);
     fn g_free(p: *mut c_char);
 }
 unsafe fn take(ptr: *mut c_char) -> String {
@@ -520,7 +521,12 @@ pub fn start() -> PathBuf {
                     }
                     continue;
                 }
-                "hide" | "show" | "full" | "normal" | "mini" | "large" => {
+                "mini" | "large" => {
+                    unsafe { mini_position((cmd == "mini") as i32) };
+                    window(cmd);
+                    continue;
+                }
+                "hide" | "show" | "full" | "normal" => {
                     window(cmd);
                     continue;
                 }

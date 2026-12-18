@@ -1,8 +1,8 @@
 #include <gdk/gdkwayland.h>
 #include <unistd.h>
 
-// GTK cannot request "above" on xdg-shell. Ask KWin only for this process's
-// window, without installing a KWin rule. Run D-Bus calls on the Rust worker.
+// xdg-shell gives clients neither global coordinates nor "above". Ask KWin
+// about our own window only. All calls run on the Rust worker, outside GTK.
 static gint wayland;
 #define SCRIPTING "org.kde.kwin.Scripting"
 #define PIN_IFACE "io.foxmusic.Pin"
@@ -15,25 +15,40 @@ static GVariant *kwin(const char *path, const char *interface, const char *metho
         g_printerr("FoxMusic · KWin %s · %s\n", method, err->message);
     return reply;
 }
+typedef struct {
+    int above;
+    double x, y, width, height;
+} WindowReply;
+
 static void pin_ack(GDBusConnection *conn, const char *sender, const char *path, const char *iface,
                     const char *method, GVariant *args, GDBusMethodInvocation *inv, gpointer data) {
+    WindowReply *reply = data;
     gboolean above;
-    g_variant_get(args, "(b)", &above);
-    *(int *)data = above ? 1 : 0;
+    const char *x, *y, *width, *height;
+    // JS numbers can arrive over D-Bus as either integers or doubles.
+    g_variant_get(args, "(b&s&s&s&s)", &above, &x, &y, &width, &height);
+    reply->x = g_ascii_strtod(x, NULL);
+    reply->y = g_ascii_strtod(y, NULL);
+    reply->width = g_ascii_strtod(width, NULL);
+    reply->height = g_ascii_strtod(height, NULL);
+    reply->above = above ? 1 : 0;
     g_dbus_method_invocation_return_value(inv, NULL);
 }
 static gboolean pin_timeout(gpointer data) {
     *(int *)data = -1;
     return G_SOURCE_REMOVE;
 }
-static int script_pin(gboolean desired, const char *path, GMainContext *context, int *confirmed) {
+static int run_window_script(const char *action, const char *path, GMainContext *context,
+                             int *confirmed) {
     g_autofree char *plugin = g_uuid_string_random();
     g_autofree char *file = g_strdup_printf("%s/foxmusic-%s.js", g_get_user_runtime_dir(), plugin);
     g_autofree char *source = g_strdup_printf(
         "const own=workspace.windowList().filter(w=>w.pid===%d && w.normalWindow);\n"
-        "if(own.length===1){const w=own[0]; w.keepAbove=%s;\n"
-        "callDBus('%s','%s','" PIN_IFACE "','Confirm',w.keepAbove);}\n",
-        getpid(), desired ? "true" : "false", g_dbus_connection_get_unique_name(bus), path);
+        "if(own.length===1){const w=own[0]; %s\n"
+        "const g=w.frameGeometry;\n"
+        "callDBus('%s','%s','" PIN_IFACE "','Confirm',w.keepAbove,String(g.x),String(g.y),"
+        "String(g.width),String(g.height));}\n",
+        getpid(), action, g_dbus_connection_get_unique_name(bus), path);
     if (!g_file_set_contents_full(file, source, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL))
         return -1;
     g_autoptr(GVariant) loaded =
@@ -58,28 +73,63 @@ static int script_pin(gboolean desired, const char *path, GMainContext *context,
     unlink(file);
     return *confirmed < 0 ? -1 : *confirmed;
 }
-int request_pin(int desired) {
-    if (!g_atomic_int_get(&wayland))
-        return 2;
+static int kwin_window(const char *action, WindowReply *reply) {
     if (!connect_bus())
         return -1;
     static const GDBusInterfaceVTable vtable = {.method_call = pin_ack};
     g_autoptr(GDBusNodeInfo) api =
         g_dbus_node_info_new_for_xml("<node><interface name='" PIN_IFACE "'><method name='Confirm'>"
-                                     "<arg type='b' direction='in'/></method></interface></node>",
+                                     "<arg type='b' direction='in'/><arg type='s' direction='in'/>"
+                                     "<arg type='s' direction='in'/><arg type='s' direction='in'/>"
+                                     "<arg type='s' direction='in'/></method></interface></node>",
                                      NULL);
     g_autoptr(GMainContext) context = g_main_context_new();
     g_main_context_push_thread_default(context);
     g_autofree char *path = g_strdup_printf("/io/foxmusic/pin/p%u", g_random_int());
-    int state = -2, result = -1;
+    reply->above = -2;
+    int result = -1;
     guint registration = g_dbus_connection_register_object(bus, path, api->interfaces[0], &vtable,
-                                                           &state, NULL, NULL);
+                                                           reply, NULL, NULL);
     if (registration) {
-        result = script_pin(desired, path, context, &state);
+        result = run_window_script(action, path, context, &reply->above);
         g_dbus_connection_unregister_object(bus, registration);
     }
     g_main_context_pop_thread_default(context);
     return result;
+}
+int request_pin(int desired) {
+    if (!g_atomic_int_get(&wayland))
+        return 2;
+    WindowReply reply;
+    return kwin_window(desired ? "w.keepAbove=true;" : "w.keepAbove=false;", &reply);
+}
+
+static gboolean kwin_move_to(double x, double y, gboolean center) {
+    char xs[G_ASCII_DTOSTR_BUF_SIZE], ys[G_ASCII_DTOSTR_BUF_SIZE];
+    g_autofree char *action = g_strdup_printf(
+        "const r=w.frameGeometry;"
+        "w.frameGeometry={x:%s%s,y:%s%s,width:r.width,height:r.height};",
+        g_ascii_dtostr(xs, sizeof xs, x), center ? "-r.width/2" : "",
+        g_ascii_dtostr(ys, sizeof ys, y), center ? "-r.height/2" : "");
+    WindowReply reply;
+    return kwin_window(action, &reply) >= 0;
+}
+
+// Called before the GTK resize in either direction. Moving the small surface
+// first also puts it back on the correct output before re-maximizing.
+void mini_position(int entering) {
+    static WindowReply saved;
+    static gboolean valid;
+    if (!g_atomic_int_get(&wayland))
+        return;
+    if (entering) {
+        valid = kwin_window("", &saved) >= 0 && saved.width > 0 && saved.height > 0 &&
+                isfinite(saved.x + saved.width) && isfinite(saved.y + saved.height);
+    } else if (valid) {
+        valid = FALSE;
+        // KWin anchors a Wayland client's resize at the frame center.
+        kwin_move_to(saved.x + saved.width / 2, saved.y + saved.height / 2, TRUE);
+    }
 }
 static gboolean check_above(gpointer data) {
     GdkWindow *w = gtk_widget_get_window(GTK_WIDGET(window));

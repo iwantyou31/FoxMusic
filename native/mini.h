@@ -2,7 +2,7 @@
 enum { MINI_SIDE = 248 };
 static struct {
     gboolean active, maximized, decorated, resizable;
-    int width, height, min_width, min_height;
+    int width, height, min_width, min_height, x, y;
 } mini;
 
 static void mini_layout(void) {
@@ -78,6 +78,8 @@ static void set_mini(gboolean active) {
         mini.maximized = gtk_window_is_maximized(window);
         mini.decorated = gtk_window_get_decorated(window);
         mini.resizable = gtk_window_get_resizable(window);
+        if (!g_atomic_int_get(&wayland))
+            gtk_window_get_position(window, &mini.x, &mini.y);
         if (!mini.maximized || !mini.width)
             gtk_window_get_size(window, &mini.width, &mini.height);
         gtk_widget_get_size_request(widget, &mini.min_width, &mini.min_height);
@@ -94,6 +96,8 @@ static void set_mini(gboolean active) {
         gtk_widget_set_size_request(widget, mini.min_width, mini.min_height);
         gtk_window_set_default_size(window, mini.width, mini.height);
         gtk_window_resize(window, mini.width, mini.height);
+        if (!g_atomic_int_get(&wayland))
+            gtk_window_move(window, mini.x, mini.y);
         // Let GTK drop the fixed-size Wayland constraints before maximizing.
         if (mini.maximized)
             g_timeout_add(120, restore_maximized, NULL);
