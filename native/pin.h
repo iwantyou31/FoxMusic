@@ -62,27 +62,18 @@ static gboolean start_script(const char *plugin, const char *source) {
     return ran != NULL;
 }
 
-// KWin watches windowAdded itself, so the MPRIS worker never waits for a window.
-// Only numeric process IDs and a generated UUID are interpolated into the script.
-int background_spotify(unsigned pid, const char *script) {
-    if (!pid || !connect_bus())
-        return FALSE;
-    g_autofree char *plugin = g_uuid_string_random();
-    g_autofree char *source =
-        g_strdup_printf("(%s)(%u,%d,'%s');", script, pid, getpid(), plugin);
-    return start_script(plugin, source);
-}
-
 static int run_window_script(unsigned pid, const char *action, const char *path, GMainContext *context,
                              int *confirmed) {
     g_autofree char *plugin = g_uuid_string_random();
     g_autofree char *source = g_strdup_printf(
         "const own=workspace.windowList().filter(w=>w.pid===%u && w.normalWindow && !w.transient);\n"
+        "function confirm(above,x,y,width,height){"
+        "callDBus('%s','%s','" PIN_IFACE "','Confirm',above,String(x),String(y),"
+        "String(width),String(height));}\n"
         "if(own.length===1){const w=own[0]; %s\n"
-        "const g=w.frameGeometry;\n"
-        "callDBus('%s','%s','" PIN_IFACE "','Confirm',w.keepAbove,String(g.x),String(g.y),"
-        "String(g.width),String(g.height));}\n",
-        pid, action, g_dbus_connection_get_unique_name(bus), path);
+        "const g=w.frameGeometry;confirm(w.keepAbove,g.x,g.y,g.width,g.height);}"
+        "else confirm(false,0,0,0,0);\n",
+        pid, g_dbus_connection_get_unique_name(bus), path, action);
     if (!start_script(plugin, source))
         return -1;
     g_autoptr(GSource) timeout = g_timeout_source_new(900);
@@ -113,6 +104,8 @@ static int kwin_process(unsigned pid, const char *action, WindowReply *reply) {
                                                            reply, NULL, NULL);
     if (registration) {
         result = run_window_script(pid, action, path, context, &reply->above);
+        if (result >= 0 && reply->width == 0)
+            result = -3; // No unique main window yet. No action was sent.
         g_dbus_connection_unregister_object(bus, registration);
     }
     g_main_context_pop_thread_default(context);
@@ -124,6 +117,29 @@ static int kwin_window(const char *action, WindowReply *reply) {
 int show_spotify(unsigned pid) {
     WindowReply reply;
     return pid && kwin_process(pid, "w.minimized=false;workspace.activeWindow=w;", &reply) >= 0;
+}
+// A close request is only safe with Spotify's own minimize-to-tray option enabled.
+// Never retry a close on timeout: the window may already have handled it.
+static int background_window(unsigned pid, gboolean close_to_tray) {
+    WindowReply reply;
+    const char *action = close_to_tray
+        ? "if(w.closeable && !w.dialog) w.closeWindow();"
+        : "if(w.minimizable) w.minimized=true;";
+    return kwin_process(pid, action, &reply);
+}
+int background_spotify(unsigned pid, int close_to_tray) {
+    if (!pid || !connect_bus())
+        return -1;
+    g_autoptr(GVariant) result = g_dbus_connection_call_sync(
+        bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        "GetConnectionUnixProcessID", g_variant_new("(s)", BUS), G_VARIANT_TYPE("(u)"),
+        G_DBUS_CALL_FLAGS_NO_AUTO_START, 800, NULL, NULL);
+    guint owner = 0;
+    if (result)
+        g_variant_get(result, "(u)", &owner);
+    if (owner != pid)
+        return -2;
+    return background_window(pid, close_to_tray);
 }
 int request_pin(int desired) {
     if (!g_atomic_int_get(&wayland))

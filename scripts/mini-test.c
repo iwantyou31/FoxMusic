@@ -4,6 +4,12 @@ void fox_dispatch(const char *msg) {}
 static WebKitWebView *web;
 static int stage = -3;
 static WindowReply origin;
+static int closes;
+static gboolean tray_close(GtkWidget *widget, GdkEvent *event, gpointer data) {
+    closes++;
+    gtk_widget_hide(widget);
+    return TRUE;
+}
 static void check_position(double x, double y) {
     WindowReply frame;
     g_assert_cmpint(kwin_window("", &frame), >=, 0);
@@ -28,17 +34,25 @@ static gboolean step(gpointer data) {
     case -3:
         // Our test window stands in for the freshly launched Spotify process.
         if (webkit_web_view_is_loading(web)) break;
-        g_assert_cmpint(kwin_window("w.keepAbove=w.minimized && w.skipTaskbar;", &origin), ==, 1);
+        g_assert_cmpint(background_spotify(getpid() + 1, TRUE), ==, -2);
+        g_assert_cmpint(background_spotify(getpid(), FALSE), >=, 0);
+        g_assert_cmpint(kwin_window("w.keepAbove=w.minimized;", &origin), ==, 1);
         g_assert_true(show_spotify(getpid()));
+        g_assert_cmpint(kwin_window("w.keepAbove=false;", &origin), ==, 0);
+        g_assert_cmpint(closes, ==, 0);
+        g_assert_cmpint(background_spotify(getpid(), TRUE), >=, 0);
         stage++;
         break;
     case -2:
-        g_assert_cmpint(kwin_window("w.keepAbove=w.minimized || w.skipTaskbar;", &origin), ==, 0);
-        g_print("KWin · background launch and taskbar restore OK\n");
+        g_assert_cmpint(closes, ==, 1);
+        g_assert_false(gtk_widget_get_visible(GTK_WIDGET(window)));
+        gtk_widget_show(GTK_WIDGET(window));
+        g_print("KWin · close to tray OK\n");
         stage++;
         break;
     case -1:
         if (webkit_web_view_is_loading(web)) break;
+        g_assert_cmpint(closes, ==, 1);
         g_assert_true(kwin_move_to(91, 63, FALSE));
         stage++;
         break;
@@ -144,9 +158,15 @@ int main(int argc, char **argv) {
     g_autofree char *html = NULL;
     g_assert(g_file_get_contents("dist/standalone.html", &html, NULL, NULL));
     webkit_web_view_load_html(web, html, NULL);
-    g_autofree char *script = NULL;
-    g_assert(g_file_get_contents("native/spotify-start.js", &script, NULL, NULL));
-    g_assert_true(background_spotify(getpid(), script));
+    g_assert_true(connect_bus());
+    g_assert_cmpstr(g_getenv("WAYLAND_DISPLAY"), ==, "fox-test");
+    g_autoptr(GVariant) name = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus",
+        "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+        g_variant_new("(su)", BUS, 4u), G_VARIANT_TYPE("(u)"), 0, 1000, NULL, NULL);
+    guint result = 0;
+    g_variant_get(name, "(u)", &result);
+    g_assert_cmpuint(result, ==, 1);
+    g_signal_connect(window, "delete-event", G_CALLBACK(tray_close), NULL);
     gtk_widget_show_all(GTK_WIDGET(window));
     g_timeout_add(450, step, NULL);
     gtk_main();

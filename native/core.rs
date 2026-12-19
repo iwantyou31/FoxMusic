@@ -2,6 +2,7 @@ mod audio;
 mod discord;
 mod eq;
 mod session;
+mod startup;
 mod store;
 mod streams;
 use serde_json::{json, Value as V};
@@ -24,7 +25,7 @@ extern "C" {
     fn forget_interface();
     fn request_pin(desired: i32) -> i32;
     fn mini_position(entering: i32);
-    fn background_spotify(pid: u32, script: *const c_char) -> i32;
+    fn background_spotify(pid: u32, close_to_tray: i32) -> i32;
     fn show_spotify(pid: u32) -> i32;
     fn g_free(p: *mut c_char);
 }
@@ -77,7 +78,7 @@ fn running() -> bool {
 }
 // A sign-in window can appear before Spotify publishes its MPRIS service.
 static BACKGROUND_PID: AtomicU32 = AtomicU32::new(0);
-fn launch(background: bool) -> Result<(), String> {
+fn launch(background: bool) -> Result<Option<startup::Pending>, String> {
     if !running() {
         let mut command = Command::new("/opt/spotify/spotify");
         if background {
@@ -89,29 +90,20 @@ fn launch(background: bool) -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("Не удалось запустить Spotify · {e}"))?;
         let pid = child.id();
-        let managed = background
-            && unsafe { background_spotify(pid, c(include_str!("spotify-start.js")).as_ptr()) }
-                != 0;
-        if managed {
+        if background {
             BACKGROUND_PID.store(pid, Ordering::Relaxed);
-        } else if background {
-            thread::spawn(move || {
-                extern "C" {
-                    fn minimize_spotify(pid: u32);
-                }
-                unsafe { minimize_spotify(pid) }
-            });
         }
         thread::spawn(move || {
             let _ = child.wait();
-            if managed {
+            if background {
                 let _ =
                     BACKGROUND_PID.compare_exchange(pid, 0, Ordering::Relaxed, Ordering::Relaxed);
                 dispatch("refresh");
             }
         });
+        return Ok(background.then(|| startup::Pending::new(pid)));
     }
-    Ok(())
+    Ok(None)
 }
 fn spotify_uri(input: &str) -> Option<String> {
     let s = input.trim().split(['?', '#']).next()?.trim_end_matches('/');
@@ -401,6 +393,7 @@ pub fn start() -> PathBuf {
         let mut player = V::Null;
         let mut stamp = Instant::now();
         let mut last_launch: Option<Instant> = None;
+        let mut startup: Option<startup::Pending> = None;
         let mut url = String::new();
         let mut next = Instant::now();
         let mut pending = false;
@@ -409,6 +402,9 @@ pub fn start() -> PathBuf {
                 .recv_timeout(next.saturating_duration_since(Instant::now()))
                 .unwrap_or_else(|_| json!({"cmd":"tick"}));
             let cmd = strval(&v["cmd"]);
+            if cmd == "Raise" || (cmd == "prefs" && v["prefs"]["spotifyBackground"] == false) {
+                startup = None;
+            }
             if cmd == "ready" {
                 ready = true;
             } else if !ready && cmd == "tick" {
@@ -620,7 +616,7 @@ pub fn start() -> PathBuf {
                 "Raise"
                     if {
                         let pid = BACKGROUND_PID.load(Ordering::Relaxed);
-                        pid != 0 && unsafe { show_spotify(pid) } != 0
+                        !flag(&player["Raise"]) && pid != 0 && unsafe { show_spotify(pid) } != 0
                     } =>
                 {
                     continue
@@ -692,8 +688,9 @@ pub fn start() -> PathBuf {
                 first = false;
                 if player["status"] == "absent" {
                     last_launch = Some(Instant::now());
-                    if let Err(e) = launch(prefs["spotifyBackground"] != false) {
-                        error(e)
+                    match launch(prefs["spotifyBackground"] != false) {
+                        Ok(request) => startup = request,
+                        Err(e) => error(e),
                     }
                 }
             }
@@ -730,6 +727,13 @@ pub fn start() -> PathBuf {
                 } else {
                     3
                 });
+            if let Some(request) = startup.as_mut() {
+                if let Some(wake) = request.advance(&player, Instant::now()) {
+                    next = next.min(wake);
+                } else {
+                    startup = None;
+                }
+            }
         }
     });
     icon
@@ -749,6 +753,10 @@ pub fn diagnose() -> bool {
         Path::new("/opt/spotify/spotify").is_file()
     );
     println!("Spotify в списке процессов · {}", running());
+    println!(
+        "Spotify · сворачивание при закрытии подтверждено · {}",
+        startup::close_to_tray()
+    );
     println!("MPRIS · {}", p);
     println!(
         "Discord · локальный сокет найден · {}",
