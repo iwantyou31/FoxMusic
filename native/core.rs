@@ -264,6 +264,38 @@ fn cover_id(url: &str) -> Option<&str> {
     }
     Some(id)
 }
+
+// Keep the user's typeface outside the executable and the frequently updated preferences.
+fn valid_font(font: &V) -> bool {
+    let data = strval(&font["data"]);
+    let name = strval(&font["name"]);
+    !name.is_empty()
+        && name.len() <= 255
+        && (8..=2_800_000).contains(&data.len())
+        && ["AAEA", "T1RU", "d09G", "d09S"]
+            .iter()
+            .any(|prefix| data.starts_with(prefix))
+        && data
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+}
+
+fn save_font(path: &Path, font: &V) -> Result<(), String> {
+    if font.is_null() {
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+    } else {
+        if !valid_font(font) {
+            return Err("Проверьте формат шрифта и размер файла".into());
+        }
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, font.to_string())
+            .and_then(|_| fs::rename(tmp, path))
+            .map_err(|e| format!("Не удалось сохранить шрифт · {e}"))?;
+    }
+    Ok(())
+}
 fn cover(dir: &Path, url: &str) -> Option<String> {
     let id = cover_id(url)?;
     let path = dir.join(id);
@@ -335,6 +367,7 @@ pub fn start() -> PathBuf {
         let mut seek = false;
         let audio = audio::worker();
         let discord = discord::Presence::new();
+        let font_path = dir.join("heading-font.json");
         let mut visual = false;
         let mut hidden = false;
         let mut eq: Option<eq::Equalizer> = None;
@@ -384,9 +417,24 @@ pub fn start() -> PathBuf {
                 }
                 "ready" => {
                     send("trayAvailable", json!(tray));
+                    if let Some(font) = fs::read(&font_path)
+                        .ok()
+                        .and_then(|data| serde_json::from_slice(&data).ok())
+                        .filter(valid_font)
+                    {
+                        send("headingFont", font);
+                    }
                     if let Err(ref msg) = registration {
                         error(format!("Не удалось создать ярлык в меню KDE · {msg}"))
                     }
+                }
+                "heading-font" => {
+                    if let Err(e) = save_font(&font_path, &v["font"]) {
+                        error(e);
+                    } else {
+                        send("headingFont", v["font"].clone());
+                    }
+                    continue;
                 }
                 "hide" if !tray => continue,
                 "close" if tray && prefs["tray"] != false => {

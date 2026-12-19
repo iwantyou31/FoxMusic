@@ -1,6 +1,6 @@
 {
   "productName": "FoxMusic",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "identifier": "io.foxmusic.FoxMusic",
   "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
   "app": {
@@ -15,7 +15,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": { "active": false, "icon": ["icons/icon.png"] }

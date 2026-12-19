@@ -16,6 +16,8 @@ export const format = (s: number) =>
 export const names = ['Главная', 'Моя музыка', 'История', 'Статистика', 'Настройки']
 export const modes = ['Спектр', 'Волна', 'Круг', 'Минимализм', 'Выключен']
 export const initial = {
+  displayFont: true,
+  particles: true,
   mode: 0,
   bands: 48,
   sensitivity: 100,

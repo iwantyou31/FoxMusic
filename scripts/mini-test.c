@@ -36,7 +36,11 @@ static gboolean step(gpointer data) {
         g_assert_cmpint(kwin_window("", &origin), >=, 0);
         mini_position(TRUE);
         stage++;
-        run("document.querySelector('[aria-label=\"Мини-плеер\"]').click(); true");
+        run("const sparks = document.querySelectorAll('.sparks i');"
+            "const displayReady = [...document.fonts].some(f => f.status === 'loaded' && "
+            "['FoxBenzin','FoxUnbounded'].includes(f.family));"
+            "document.querySelector('[aria-label=\"Мини-плеер\"]').click(); "
+            "displayReady && sparks.length === 64");
         set_mini(TRUE);
         break;
     case 2:

@@ -7,6 +7,7 @@ import { smoothWheel } from './scroll'
 import { Pages } from './pages'
 import { MiniPlayer } from './mini'
 import { Visualizer, frame } from './visualizer'
+import { Sparks, useHeadingFont } from './appearance'
 
 function Icon({
   name,
@@ -143,6 +144,7 @@ function App() {
     [hidden, hide] = useState(false)
   const [toast, notify] = useState(''),
     [period, periodSet] = useState(2)
+  useHeadingFont(s.headingFont, notify)
   const [smartBusy, setSmartBusy] = useState(false)
   const smartHelp = useRef<HTMLDialogElement>(null)
   const mini = mode === 'mini',
@@ -359,7 +361,7 @@ function App() {
     </div>
   )
   return (
-    <div className={['app', mode, hidden || prefs.eco ? 'eco' : ''].join(' ')}>
+    <div className={['app', mode, hidden || prefs.eco ? 'eco' : '', prefs.displayFont ? 'expressive' : ''].join(' ')}>
       {!full && !mini && (
         <aside>
           <div className="brand row">
@@ -430,6 +432,7 @@ function App() {
       ) : (
         <main>
           {home && visual && s.audio === 'active' && <Visualizer prefs={prefs} />}
+          {home && prefs.particles && !hidden && !prefs.eco && <Sparks />}
           <header className="between">
             <h2>{full ? 'FoxMusic' : names[page]}</h2>
             <div className="row">

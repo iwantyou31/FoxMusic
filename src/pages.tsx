@@ -6,6 +6,7 @@ import { Equalizer } from './eq'
 import { Transparency } from './mini'
 import { Choice } from './choice'
 import { Discord } from './discord'
+import { Appearance } from './appearance'
 function duration(ms = 0) {
   const minutes = Math.floor(ms / 60000)
   return minutes < 1
@@ -285,6 +286,7 @@ export function Pages({
         ))}
         <p>В режиме экономии ограничивается частота визуализации и отключаются переходы.</p>
       </div>
+      <Appearance {...{ s, pref, notify }} />
       <div className="panel stack">
         <h3>Мини-плеер</h3>
         <label className="between">

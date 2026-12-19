@@ -132,6 +132,8 @@ async function test() {
   require('../dist/app.js')
   await wait()
   assert(root.textContent.includes('Ждём Spotify'))
+  const sparks = () => [...root.tree()].find(n => n.props()?.className === 'sparks')
+  assert.equal(sparks().children.length, 64)
   assert(messages.some((v) => v.cmd === 'ready'))
   window.receive({
     player: {
@@ -176,6 +178,15 @@ async function test() {
   await click('Настройки визуализатора')
   assert.equal(scrolledTo, 'visual-settings')
   const find = (label) => [...root.tree()].find(n => n.props()?.['aria-label'] === label)
+  assert(!sparks())
+  for (const [label, key] of [['Падающие искры', 'particles'], ['Выразительные заголовки', 'displayFont']]) {
+    assert.equal(find(label).props().checked, true)
+    find(label).props().onChange({ target: { checked: false } })
+    await wait()
+    assert.equal(messages.filter(m => m.cmd === 'prefs').at(-1).prefs[key], false)
+    find(label).props().onChange({ target: { checked: true } })
+    await wait()
+  }
   const presence = 'Показывать музыку в Discord'
   assert(find(presence).props().disabled)
   assert(root.textContent.includes('Слушает FoxMusic'))
@@ -239,6 +250,7 @@ async function test() {
     assert(root.textContent.includes(tab))
   }
   await click('Мини-плеер')
+  assert(!sparks())
   assert.deepEqual(messages.filter(m => ['pin', 'mini'].includes(m.cmd)).map(m => m.cmd), ['mini', 'pin'])
   assert(!find('Перемешивание'))
   await click('Стоп')
@@ -283,6 +295,13 @@ async function test() {
   await wait()
   await click('Развернуть')
   await click('На весь экран')
+  assert(sparks())
+  window.receive({ hidden: true })
+  await wait()
+  assert(!sparks())
+  window.receive({ hidden: false })
+  await wait()
+  assert(sparks())
   window.receive({ frame: [20, 40, 60] })
   assert.equal(strokes, 2)
   await click('Вернуться')
