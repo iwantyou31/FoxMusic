@@ -389,13 +389,11 @@ function App() {
               <b>Spotify</b>
             </div>
             <small>{status}</small>
-            {online
-              ? p.Raise && (
-                  <button onClick={() => cmd('Raise')}>
-                    Открыть <I name="out" size={15} />
-                  </button>
-                )
-              : p.status === 'absent' && <button onClick={() => cmd('launch')}>Запустить</button>}
+            {p.managedSpotify || (online && p.Raise) ? (
+              <button onClick={() => cmd('Raise')}>
+                Открыть <I name="out" size={15} />
+              </button>
+            ) : p.status === 'absent' && <button onClick={() => cmd('launch')}>Запустить</button>}
           </div>
         </aside>
       )}

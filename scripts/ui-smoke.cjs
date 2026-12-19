@@ -134,6 +134,10 @@ async function test() {
   assert(root.textContent.includes('Ждём Spotify'))
   const sparks = () => [...root.tree()].find(n => n.props()?.className === 'sparks')
   assert.equal(sparks().children.length, 64)
+  window.receive({ player: { status: 'absent', managedSpotify: true } })
+  await wait()
+  await click('Открыть')
+  assert.equal(messages.at(-1).cmd, 'Raise')
   assert(messages.some((v) => v.cmd === 'ready'))
   window.receive({
     player: {
@@ -178,6 +182,11 @@ async function test() {
   await click('Настройки визуализатора')
   assert.equal(scrolledTo, 'visual-settings')
   const find = (label) => [...root.tree()].find(n => n.props()?.['aria-label'] === label)
+  const background = find('Запускать Spotify в фоне вместе с FoxMusic')
+  assert.equal(background.props().checked, true)
+  background.props().onChange({ target: { checked: false } })
+  await wait()
+  assert.equal(messages.filter(m => m.cmd === 'prefs').at(-1).prefs.spotifyBackground, false)
   assert(!sparks())
   for (const [label, key] of [['Падающие искры', 'particles'], ['Выразительные заголовки', 'displayFont']]) {
     assert.equal(find(label).props().checked, true)

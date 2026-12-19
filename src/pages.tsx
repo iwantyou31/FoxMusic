@@ -271,6 +271,7 @@ export function Pages({
         <h3>Приложение</h3>
         {Object.entries({
           auto: 'Запускать при входе в систему',
+          spotifyBackground: 'Запускать Spotify в фоне вместе с FoxMusic',
           tray: 'При закрытии сворачивать в трей',
           eco: 'Экономия энергии',
         }).map(([k, label]) => (
@@ -278,12 +279,14 @@ export function Pages({
             {label}
             <input
               type="checkbox"
+              aria-label={label}
               checked={!!prefs[k]}
               disabled={k === 'tray' && !s.trayAvailable}
               onChange={(e) => pref({ [k]: e.target.checked })}
             />
           </label>
         ))}
+        <p>Фоновый запуск действует, только когда FoxMusic сам запускает Spotify при открытии. Уже открытое окно остаётся на месте.</p>
         <p>В режиме экономии ограничивается частота визуализации и отключаются переходы.</p>
       </div>
       <Appearance {...{ s, pref, notify }} />
@@ -367,6 +370,9 @@ export function Pages({
           управляется в Spotify. Положение поверх окон зависит от KWin.
         </p>
         <div className="row wrap">
+          {(p.Raise || p.managedSpotify) && <button className="secondary" onClick={() => cmd('Raise')}>
+            Открыть Spotify
+          </button>}
           <button className="secondary" onClick={() => cmd('exit')}>
             Закрыть FoxMusic
           </button>

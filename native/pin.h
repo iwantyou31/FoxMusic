@@ -2,7 +2,7 @@
 #include <unistd.h>
 
 // xdg-shell gives clients neither global coordinates nor "above". Ask KWin
-// about our own window only. All calls run on the Rust worker, outside GTK.
+// about our window and the Spotify process we launch. Calls run outside GTK.
 static gint wayland;
 #define SCRIPTING "org.kde.kwin.Scripting"
 #define PIN_IFACE "io.foxmusic.Pin"
@@ -38,42 +38,63 @@ static gboolean pin_timeout(gpointer data) {
     *(int *)data = -1;
     return G_SOURCE_REMOVE;
 }
-static int run_window_script(const char *action, const char *path, GMainContext *context,
-                             int *confirmed) {
-    g_autofree char *plugin = g_uuid_string_random();
+static void unload_script(const char *plugin) {
+    g_autoptr(GVariant) unloaded =
+        kwin("/Scripting", SCRIPTING, "unloadScript", g_variant_new("(s)", plugin));
+}
+static gboolean start_script(const char *plugin, const char *source) {
     g_autofree char *file = g_strdup_printf("%s/foxmusic-%s.js", g_get_user_runtime_dir(), plugin);
-    g_autofree char *source = g_strdup_printf(
-        "const own=workspace.windowList().filter(w=>w.pid===%d && w.normalWindow);\n"
-        "if(own.length===1){const w=own[0]; %s\n"
-        "const g=w.frameGeometry;\n"
-        "callDBus('%s','%s','" PIN_IFACE "','Confirm',w.keepAbove,String(g.x),String(g.y),"
-        "String(g.width),String(g.height));}\n",
-        getpid(), action, g_dbus_connection_get_unique_name(bus), path);
     if (!g_file_set_contents_full(file, source, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL))
-        return -1;
+        return FALSE;
     g_autoptr(GVariant) loaded =
         kwin("/Scripting", SCRIPTING, "loadScript", g_variant_new("(ss)", file, plugin));
     gint id = -1;
     if (loaded)
         g_variant_get(loaded, "(i)", &id);
+    g_autoptr(GVariant) ran = NULL;
     if (id >= 0) {
         g_autofree char *obj = g_strdup_printf("/Scripting/Script%d", id);
-        g_autoptr(GVariant) ran = kwin(obj, "org.kde.kwin.Script", "run", NULL);
-        if (ran) {
-            g_autoptr(GSource) timeout = g_timeout_source_new(900);
-            g_source_set_callback(timeout, pin_timeout, confirmed, NULL);
-            g_source_attach(timeout, context);
-            while (*confirmed == -2)
-                g_main_context_iteration(context, TRUE);
-            g_source_destroy(timeout);
-        }
-        g_autoptr(GVariant) unloaded =
-            kwin("/Scripting", SCRIPTING, "unloadScript", g_variant_new("(s)", plugin));
+        ran = kwin(obj, "org.kde.kwin.Script", "run", NULL);
+        if (!ran)
+            unload_script(plugin);
     }
     unlink(file);
+    return ran != NULL;
+}
+
+// KWin watches windowAdded itself, so the MPRIS worker never waits for a window.
+// Only numeric process IDs and a generated UUID are interpolated into the script.
+int background_spotify(unsigned pid, const char *script) {
+    if (!pid || !connect_bus())
+        return FALSE;
+    g_autofree char *plugin = g_uuid_string_random();
+    g_autofree char *source =
+        g_strdup_printf("(%s)(%u,%d,'%s');", script, pid, getpid(), plugin);
+    return start_script(plugin, source);
+}
+
+static int run_window_script(unsigned pid, const char *action, const char *path, GMainContext *context,
+                             int *confirmed) {
+    g_autofree char *plugin = g_uuid_string_random();
+    g_autofree char *source = g_strdup_printf(
+        "const own=workspace.windowList().filter(w=>w.pid===%u && w.normalWindow && !w.transient);\n"
+        "if(own.length===1){const w=own[0]; %s\n"
+        "const g=w.frameGeometry;\n"
+        "callDBus('%s','%s','" PIN_IFACE "','Confirm',w.keepAbove,String(g.x),String(g.y),"
+        "String(g.width),String(g.height));}\n",
+        pid, action, g_dbus_connection_get_unique_name(bus), path);
+    if (!start_script(plugin, source))
+        return -1;
+    g_autoptr(GSource) timeout = g_timeout_source_new(900);
+    g_source_set_callback(timeout, pin_timeout, confirmed, NULL);
+    g_source_attach(timeout, context);
+    while (*confirmed == -2)
+        g_main_context_iteration(context, TRUE);
+    g_source_destroy(timeout);
+    unload_script(plugin);
     return *confirmed < 0 ? -1 : *confirmed;
 }
-static int kwin_window(const char *action, WindowReply *reply) {
+static int kwin_process(unsigned pid, const char *action, WindowReply *reply) {
     if (!connect_bus())
         return -1;
     static const GDBusInterfaceVTable vtable = {.method_call = pin_ack};
@@ -91,11 +112,18 @@ static int kwin_window(const char *action, WindowReply *reply) {
     guint registration = g_dbus_connection_register_object(bus, path, api->interfaces[0], &vtable,
                                                            reply, NULL, NULL);
     if (registration) {
-        result = run_window_script(action, path, context, &reply->above);
+        result = run_window_script(pid, action, path, context, &reply->above);
         g_dbus_connection_unregister_object(bus, registration);
     }
     g_main_context_pop_thread_default(context);
     return result;
+}
+static int kwin_window(const char *action, WindowReply *reply) {
+    return kwin_process(getpid(), action, reply);
+}
+int show_spotify(unsigned pid) {
+    WindowReply reply;
+    return pid && kwin_process(pid, "w.minimized=false;workspace.activeWindow=w;", &reply) >= 0;
 }
 int request_pin(int desired) {
     if (!g_atomic_int_get(&wayland))

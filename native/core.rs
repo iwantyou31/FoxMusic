@@ -11,6 +11,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::{
+        atomic::{AtomicU32, Ordering},
         mpsc::{self, Sender},
         OnceLock,
     },
@@ -23,6 +24,8 @@ extern "C" {
     fn forget_interface();
     fn request_pin(desired: i32) -> i32;
     fn mini_position(entering: i32);
+    fn background_spotify(pid: u32, script: *const c_char) -> i32;
+    fn show_spotify(pid: u32) -> i32;
     fn g_free(p: *mut c_char);
 }
 unsafe fn take(ptr: *mut c_char) -> String {
@@ -72,20 +75,40 @@ fn running() -> bool {
                     .is_ok_and(|p| p == Path::new("/opt/spotify/spotify"))
         })
 }
-fn launch() -> Result<(), String> {
+// A sign-in window can appear before Spotify publishes its MPRIS service.
+static BACKGROUND_PID: AtomicU32 = AtomicU32::new(0);
+fn launch(background: bool) -> Result<(), String> {
     if !running() {
-        let mut child = Command::new("/opt/spotify/spotify")
+        let mut command = Command::new("/opt/spotify/spotify");
+        if background {
+            command
+                .env_remove("XDG_ACTIVATION_TOKEN")
+                .env_remove("DESKTOP_STARTUP_ID");
+        }
+        let mut child = command
             .spawn()
             .map_err(|e| format!("Не удалось запустить Spotify · {e}"))?;
         let pid = child.id();
-        thread::spawn(move || {
-            extern "C" {
-                fn minimize_spotify(pid: u32);
-            }
-            unsafe { minimize_spotify(pid) }
-        });
+        let managed = background
+            && unsafe { background_spotify(pid, c(include_str!("spotify-start.js")).as_ptr()) }
+                != 0;
+        if managed {
+            BACKGROUND_PID.store(pid, Ordering::Relaxed);
+        } else if background {
+            thread::spawn(move || {
+                extern "C" {
+                    fn minimize_spotify(pid: u32);
+                }
+                unsafe { minimize_spotify(pid) }
+            });
+        }
         thread::spawn(move || {
             let _ = child.wait();
+            if managed {
+                let _ =
+                    BACKGROUND_PID.compare_exchange(pid, 0, Ordering::Relaxed, Ordering::Relaxed);
+                dispatch("refresh");
+            }
         });
     }
     Ok(())
@@ -594,12 +617,20 @@ pub fn start() -> PathBuf {
                     }
                     continue;
                 }
+                "Raise"
+                    if {
+                        let pid = BACKGROUND_PID.load(Ordering::Relaxed);
+                        pid != 0 && unsafe { show_spotify(pid) } != 0
+                    } =>
+                {
+                    continue
+                }
                 "launch" => {
                     if player["status"] == "absent"
                         && last_launch.is_none_or(|t| t.elapsed().as_secs() > 12)
                     {
                         last_launch = Some(Instant::now());
-                        if let Err(e) = launch() {
+                        if let Err(e) = launch(false) {
                             error(e)
                         }
                     }
@@ -661,7 +692,7 @@ pub fn start() -> PathBuf {
                 first = false;
                 if player["status"] == "absent" {
                     last_launch = Some(Instant::now());
-                    if let Err(e) = launch() {
+                    if let Err(e) = launch(prefs["spotifyBackground"] != false) {
                         error(e)
                     }
                 }
@@ -685,6 +716,7 @@ pub fn start() -> PathBuf {
                 allowed(&player, "Next") as u8,
                 allowed(&player, "Quit") as u8
             ));
+            player["managedSpotify"] = json!(BACKGROUND_PID.load(Ordering::Relaxed) != 0);
             send("player", player.clone());
             next = Instant::now()
                 + Duration::from_secs(if player["PlaybackStatus"] == "Playing" {

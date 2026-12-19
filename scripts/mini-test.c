@@ -2,7 +2,7 @@
 #include "../native/bridge.c"
 void fox_dispatch(const char *msg) {}
 static WebKitWebView *web;
-static int stage = -1;
+static int stage = -3;
 static WindowReply origin;
 static void check_position(double x, double y) {
     WindowReply frame;
@@ -25,6 +25,18 @@ static gboolean step(gpointer data) {
     int w, h;
     gtk_window_get_size(window, &w, &h);
     switch (stage) {
+    case -3:
+        // Our test window stands in for the freshly launched Spotify process.
+        if (webkit_web_view_is_loading(web)) break;
+        g_assert_cmpint(kwin_window("w.keepAbove=w.minimized && w.skipTaskbar;", &origin), ==, 1);
+        g_assert_true(show_spotify(getpid()));
+        stage++;
+        break;
+    case -2:
+        g_assert_cmpint(kwin_window("w.keepAbove=w.minimized || w.skipTaskbar;", &origin), ==, 0);
+        g_print("KWin · background launch and taskbar restore OK\n");
+        stage++;
+        break;
     case -1:
         if (webkit_web_view_is_loading(web)) break;
         g_assert_true(kwin_move_to(91, 63, FALSE));
@@ -132,6 +144,9 @@ int main(int argc, char **argv) {
     g_autofree char *html = NULL;
     g_assert(g_file_get_contents("dist/standalone.html", &html, NULL, NULL));
     webkit_web_view_load_html(web, html, NULL);
+    g_autofree char *script = NULL;
+    g_assert(g_file_get_contents("native/spotify-start.js", &script, NULL, NULL));
+    g_assert_true(background_spotify(getpid(), script));
     gtk_widget_show_all(GTK_WIDGET(window));
     g_timeout_add(450, step, NULL);
     gtk_main();

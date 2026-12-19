@@ -17,5 +17,5 @@ dbus-run-session -- bash -eu -c '
     sleep .05
   done
   [[ -S "$HOME/fox-test" ]] || { tail "$HOME/kwin.log"; exit 1; }
-  GDK_BACKEND=wayland WAYLAND_DISPLAY=fox-test timeout 18 "$HOME/check"
+  GDK_BACKEND=wayland WAYLAND_DISPLAY=fox-test timeout 22 "$HOME/check" || { tail "$HOME/kwin.log"; exit 1; }
 '

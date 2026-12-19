@@ -36,5 +36,6 @@ export const initial = {
   discordLink: true,
   tray: true,
   auto: false,
+  spotifyBackground: true,
   presets: {},
 }
